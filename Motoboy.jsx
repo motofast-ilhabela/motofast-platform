@@ -2475,14 +2475,15 @@ export default function AppMotoboy() {
   return (
     <div style={{minHeight:"100vh",background:"#0a0f1a",fontFamily:"'Inter','Segoe UI',sans-serif",color:"#f9fafb"}}>
       <div style={{background:"#111827",borderBottom:"1px solid #1f2937",padding:"0 20px",position:"sticky",top:0,zIndex:100}}>
-        <div style={{maxWidth:600,margin:"0 auto",display:"flex",alignItems:"center",gap:0}}>
-          <div style={{padding:"12px 16px 12px 0",borderRight:"1px solid #1f2937",marginRight:14,flexShrink:0}}>
+        {/* 28/11/2026: cabeçalho em duas partes — logo + Online + Sair em cima, abas embaixo quebrando em 2 linhas (Início, Turnos, Corrida / Cancelados, Ganhos), pra nenhuma aba ficar cortada no celular. */}
+        <div style={{maxWidth:600,margin:"0 auto",display:"flex",flexWrap:"wrap",alignItems:"center",gap:0}}>
+          <div style={{padding:"12px 16px 12px 0",marginRight:"auto",flexShrink:0}}>
             <div style={{color:"#34d399",fontWeight:900,fontSize:16,letterSpacing:-0.5}}>⚡ MotoFast</div>
             <div style={{color:"#6b7280",fontSize:10,fontWeight:600,textTransform:"uppercase",letterSpacing:1}}>{(motoboy?.nomeCompleto || "MotoFast").split(" ")[0]}</div>
           </div>
-          <nav style={{display:"flex",flex:1}}>
+          <nav style={{display:"flex",flexWrap:"wrap",flex:"1 1 100%",order:2}}>
             {ABAS.map(a=>(
-              <button key={a.id} onClick={()=>setAba(a.id)} style={{background:aba===a.id?"#0d3d2e":"transparent",color:aba===a.id?"#34d399":"#6b7280",border:"none",borderBottom:aba===a.id?"2px solid #34d399":"2px solid transparent",padding:"13px 12px",cursor:"pointer",fontSize:12,fontWeight:700,whiteSpace:"nowrap",position:"relative"}}>
+              <button key={a.id} onClick={()=>setAba(a.id)} style={{background:aba===a.id?"#0d3d2e":"transparent",color:aba===a.id?"#34d399":"#6b7280",border:"none",borderBottom:aba===a.id?"2px solid #34d399":"2px solid transparent",padding:"13px 8px",cursor:"pointer",fontSize:13,fontWeight:700,whiteSpace:"nowrap",position:"relative",flex:"1 1 30%",textAlign:"center"}}>
                 {a.label}
                 {a.badge>0 && <span style={{background:"#ef4444",color:"#fff",borderRadius:"50%",fontSize:10,fontWeight:800,padding:"1px 5px",marginLeft:4}}>{a.badge}</span>}
               </button>
@@ -2498,7 +2499,7 @@ export default function AppMotoboy() {
             if (motoboyId) {
               await supabase.from("motoboys").update({online: novoStatus}).eq("id", motoboyId);
             }
-          }} style={{flexShrink:0,margin:"0 0 0 8px",padding:"6px 14px",borderRadius:20,cursor:"pointer",fontWeight:700,fontSize:12,border:"none",background:online?"#0d3d2e":"#1f2937",color:online?"#34d399":"#6b7280",transition:"all 0.2s"}}>
+          }} style={{order:1,flexShrink:0,margin:"0 0 0 8px",padding:"6px 14px",borderRadius:20,cursor:"pointer",fontWeight:700,fontSize:12,border:"none",background:online?"#0d3d2e":"#1f2937",color:online?"#34d399":"#6b7280",transition:"all 0.2s"}}>
             {online?"🟢 Online":"⚫ Offline"}
           </button>
           {/* Ajustado em 06/10/2026: antes o "Sair" só encerrava a sessão e a conta
@@ -2518,7 +2519,7 @@ export default function AppMotoboy() {
             }
             await supabase.auth.signOut(); window.location.href = "/";
           }}
-            style={{flexShrink:0,margin:"0 0 0 8px",background:"transparent",border:"1px solid #374151",color:"#9ca3af",padding:"6px 10px",borderRadius:8,cursor:"pointer",fontSize:11,fontWeight:700}}>
+            style={{order:1,flexShrink:0,margin:"0 0 0 8px",background:"transparent",border:"1px solid #374151",color:"#9ca3af",padding:"6px 10px",borderRadius:8,cursor:"pointer",fontSize:11,fontWeight:700}}>
             🚪 Sair
           </button>
         </div>
