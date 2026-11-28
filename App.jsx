@@ -113,7 +113,7 @@ async function buscarPerfilComTolerancia(tabela) {
     try {
       const { data, error } = await supabase
         .from(tabela)
-        .select("id, aprovado")
+        .select("id, aprovado, rejeitado")
         .eq("user_id", user.id)
         .maybeSingle()
       if (!error) return { user, perfil: data }
@@ -176,6 +176,10 @@ function RotaEmpresario() {
       if (!user) { setEstado("negado"); return; }
       if (emp === undefined) { setEstado("autorizado"); return; } // rede instável: mantém logado
 
+      // 28/11/2026: cadastro reprovado não vê "em análise": sai e volta pra tela inicial,
+      // onde o login mostra o motivo da reprovação.
+      if (emp && emp.rejeitado) { await supabase.auth.signOut(); setEstado("negado"); return; }
+
       if (emp && emp.aprovado) {
         setEstado("autorizado")
       } else if (emp && !emp.aprovado) {
@@ -227,6 +231,9 @@ function RotaMotoboy() {
       const { user, perfil: mb } = await buscarPerfilComTolerancia("motoboys")
       if (!user) { setEstado("negado"); return; }
       if (mb === undefined) { setEstado("autorizado"); return; } // rede instável: mantém logado
+
+      // 28/11/2026: cadastro reprovado não vê "em análise" (mesma regra do empresário).
+      if (mb && mb.rejeitado) { await supabase.auth.signOut(); setEstado("negado"); return; }
 
       if (mb && mb.aprovado) {
         setEstado("autorizado")

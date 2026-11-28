@@ -747,16 +747,19 @@ function TelaLogin({ tipo, onCadastrar, onEntrar }) {
       return;
     }
 
-    if (!perfil.aprovado) {
-      await supabase.auth.signOut();
-      setErro("Seu cadastro ainda está sendo analisado pela nossa equipe. Quando a análise terminar, entramos em contato pelo seu telefone/WhatsApp para avisar o resultado. Você não precisa confirmar e-mail.");
-      return;
-    }
-
+    // 28/11/2026: "reprovado" é testado ANTES de "ainda não aprovado". Quando o Admin reprova,
+    // aprovado continua false e rejeitado vira true; com a ordem antiga a pessoa reprovada
+    // sempre via "ainda está sendo analisado" e nunca o motivo.
     if (perfil.rejeitado) {
       await supabase.auth.signOut();
       const motivo = perfil.motivo_rejeicao || "Entre em contato com o suporte.";
       setErro("Cadastro rejeitado. Motivo: " + motivo);
+      return;
+    }
+
+    if (!perfil.aprovado) {
+      await supabase.auth.signOut();
+      setErro("Seu cadastro ainda está sendo analisado pela nossa equipe. Quando a análise terminar, entramos em contato pelo seu telefone/WhatsApp para avisar o resultado. Você não precisa confirmar e-mail.");
       return;
     }
 
