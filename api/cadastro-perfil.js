@@ -14,6 +14,7 @@ const CAMPOS_EMPRESARIO = {
   nome: "nome",
   cnpj: "cnpj",
   endereco_estabelecimento: "endereco_estabelecimento",
+  ponto_referencia: "ponto_referencia", // 28/11/2026: opcional, ajuda o motoboy a achar a loja
   bairro: "bairro",
   telefone: "telefone",
   horario_funcionamento: "horario_funcionamento",
@@ -198,6 +199,23 @@ export default async function handler(req, res) {
         if (erroDel) console.error("Erro ao apagar usuário de cadastro recusado:", erroDel.message);
         console.log("Cadastro de motoboy recusado:", recusa.campo);
         return res.status(400).json({ error: recusa.mensagem, campo: recusa.campo, contaRemovida: !erroDel });
+      }
+    }
+
+    // 3.2) Regras extras do EMPRESÁRIO (28/11/2026): endereço com NÚMERO e bairro são
+    // obrigatórios — sem isso o motoboy não acha a loja (o Google leva pro bairro errado).
+    // Se faltar, apaga o usuário recém-criado (pra não sobrar conta sem perfil) e recusa.
+    if (tipo === "empresario") {
+      const end = typeof registro.endereco_estabelecimento === "string" ? registro.endereco_estabelecimento.trim() : "";
+      const bairro = typeof registro.bairro === "string" ? registro.bairro.trim() : "";
+      let msg = null;
+      if (!end || !/\d/.test(end)) msg = "O endereço do estabelecimento precisa ter o NÚMERO (ex: Rua da Padroeira, 45).";
+      else if (!bairro) msg = "O bairro do estabelecimento é obrigatório.";
+      if (msg) {
+        const { error: erroDel } = await supabaseAdmin.auth.admin.deleteUser(userId);
+        if (erroDel) console.error("Erro ao apagar usuário de cadastro recusado:", erroDel.message);
+        console.log("Cadastro de empresário recusado: endereço incompleto");
+        return res.status(400).json({ error: msg, campo: "enderecoEstab", contaRemovida: !erroDel });
       }
     }
 
