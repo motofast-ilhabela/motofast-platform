@@ -258,7 +258,8 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
         <div style={{marginBottom:10}}>
           <div style={{color:"#60a5fa",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>🏪 1º — Buscar no estabelecimento</div>
           <div style={{color:"#f9fafb",fontWeight:700,fontSize:15}}>{pedido.empresaNome}</div>
-          <div style={{color:"#9ca3af",fontSize:13,marginTop:2}}>{pedido.empresaEndereco||"Perequê, Ilhabela/SP"}</div>
+          <div style={{color:"#9ca3af",fontSize:13,marginTop:2}}>{pedido.empresaEndereco||"Perequê, Ilhabela/SP"}{pedido.empresaBairro ? ` — ${pedido.empresaBairro}` : ""}</div>
+          {pedido.empresaRef && <div style={{color:"#fbbf24",fontSize:12,marginTop:3}}>📌 Ref: {pedido.empresaRef}</div>}
           {pedido.empresaTel && (
             <a href={`https://wa.me/55${pedido.empresaTel.replace(/\D/g,"")}`} target="_blank" rel="noreferrer"
               style={{display:"inline-block",marginTop:8,background:"#0f2540",color:"#60a5fa",padding:"5px 12px",borderRadius:6,fontSize:12,fontWeight:700,textDecoration:"none"}}>
@@ -607,9 +608,13 @@ function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCance
   }
 
   function abrirGPSEstab(p) {
+    // 28/11/2026: inclui o BAIRRO da loja no destino. Antes ia só "endereço, Ilhabela" e,
+    // sem número, o Google levava o motoboy pra uma rua de mesmo nome em outro bairro.
+    const bairroLoja = (p.empresaBairro || "").trim();
+    const jaTemBairro = bairroLoja && (p.empresaEndereco || "").toLowerCase().includes(bairroLoja.toLowerCase());
     const destino = p.empresaEndereco
-      ? `${p.empresaEndereco}, Ilhabela, SP`
-      : `${p.empresaNome}, Ilhabela, SP, Brasil`;
+      ? `${p.empresaEndereco}${bairroLoja && !jaTemBairro ? ", " + bairroLoja : ""}, Ilhabela, SP`
+      : `${p.empresaNome}${bairroLoja ? ", " + bairroLoja : ""}, Ilhabela, SP, Brasil`;
     const end = encodeURIComponent(destino);
     window.open(`https://www.google.com/maps/dir/?api=1&destination=${end}&travelmode=driving`,"_blank");
   }
@@ -656,7 +661,8 @@ function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCance
                 <div style={{background:"#1a2f4a",border:"1px solid #3b82f6",borderRadius:10,padding:"12px 14px",marginBottom:10}}>
                   <div style={{color:"#60a5fa",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:6}}>🏪 1º — Ir buscar no estabelecimento</div>
                   <div style={{color:"#f9fafb",fontWeight:700,fontSize:15}}>{p.empresaNome}</div>
-                  <div style={{color:"#9ca3af",fontSize:13,marginTop:2}}>{p.empresaEndereco||"Perequê, Ilhabela/SP"}</div>
+                  <div style={{color:"#9ca3af",fontSize:13,marginTop:2}}>{p.empresaEndereco||"Perequê, Ilhabela/SP"}{p.empresaBairro ? ` — ${p.empresaBairro}` : ""}</div>
+                  {p.empresaRef && <div style={{color:"#fbbf24",fontSize:12,marginTop:3}}>📌 Ref: {p.empresaRef}</div>}
                   {(()=>{
                     // Adicionado em 24/09/2026 a pedido do Alessandro:
                     // cronômetro do prazo de 12min pra chegar no
@@ -1553,7 +1559,7 @@ export default function AppMotoboy() {
 
           const { data: pedidosAtivosDB } = await supabase
             .from("pedidos")
-            .select("*, empresarios(nome, telefone, endereco_estabelecimento)")
+            .select("*, empresarios(nome, telefone, endereco_estabelecimento, bairro, ponto_referencia)")
             .eq("motoboy_id", mb.id)
             .in("status", ["aceito", "saiu_estabelecimento"])
             .order("criado_em", { ascending: true });
@@ -1567,6 +1573,7 @@ export default function AppMotoboy() {
                 empresaNome: p.empresarios?.nome || "Estabelecimento",
                 empresaTel: p.empresarios?.telefone || "",
                 empresaEndereco: p.empresarios?.endereco_estabelecimento || "",
+                empresaBairro: p.empresarios?.bairro || "", empresaRef: p.empresarios?.ponto_referencia || "",
                 clienteNome: p.cliente_nome,
                 clienteTel: p.cliente_telefone, semCodigo: !!p.sem_codigo_entrega,
                 rua: p.rua, num: p.numero,
@@ -1704,7 +1711,7 @@ export default function AppMotoboy() {
       {
         const { data } = await supabase
           .from("pedidos")
-          .select("*, empresarios(nome, telefone, endereco_estabelecimento, prioridade_paga)")
+          .select("*, empresarios(nome, telefone, endereco_estabelecimento, bairro, ponto_referencia, prioridade_paga)")
           .eq("status", "aguardando")
           .order("criado_em", { ascending: true })
           .limit(10);
@@ -1793,6 +1800,7 @@ export default function AppMotoboy() {
           empresaNome: candidato.empresarios?.nome || "Estabelecimento",
           empresaTel: candidato.empresarios?.telefone || "",
           empresaEndereco: candidato.empresarios?.endereco_estabelecimento || "",
+          empresaBairro: candidato.empresarios?.bairro || "", empresaRef: candidato.empresarios?.ponto_referencia || "",
           clienteNome: candidato.cliente_nome,
           clienteTel: candidato.cliente_telefone, semCodigo: !!candidato.sem_codigo_entrega,
           rua: candidato.rua, num: candidato.numero,
@@ -1918,7 +1926,7 @@ export default function AppMotoboy() {
           if (!jaTenho) {
             const { data: pedidoCompleto } = await supabase
               .from("pedidos")
-              .select("*, empresarios(nome, telefone, endereco_estabelecimento)")
+              .select("*, empresarios(nome, telefone, endereco_estabelecimento, bairro, ponto_referencia)")
               .eq("id", atualizado.id)
               .maybeSingle();
             if (pedidoCompleto) {
@@ -1927,6 +1935,7 @@ export default function AppMotoboy() {
                 empresaNome: pedidoCompleto.empresarios?.nome || "Estabelecimento",
                 empresaTel: pedidoCompleto.empresarios?.telefone || "",
                 empresaEndereco: pedidoCompleto.empresarios?.endereco_estabelecimento || "",
+                empresaBairro: pedidoCompleto.empresarios?.bairro || "", empresaRef: pedidoCompleto.empresarios?.ponto_referencia || "",
                 clienteNome: pedidoCompleto.cliente_nome,
                 clienteTel: pedidoCompleto.cliente_telefone, semCodigo: !!pedidoCompleto.sem_codigo_entrega,
                 rua: pedidoCompleto.rua, num: pedidoCompleto.numero,
@@ -1984,7 +1993,7 @@ export default function AppMotoboy() {
     if (!corridaId || !motoboyId) return;
     const { data, error } = await supabase
       .from("pedidos")
-      .select("*, empresarios(nome, telefone, endereco_estabelecimento)")
+      .select("*, empresarios(nome, telefone, endereco_estabelecimento, bairro, ponto_referencia)")
       .eq("corrida_id", corridaId)
       .in("status", ["aceito","saiu_estabelecimento","cancelado"])
       .order("criado_em", { ascending: true });
@@ -2016,6 +2025,7 @@ export default function AppMotoboy() {
           empresaNome: p.empresarios?.nome || "Estabelecimento",
           empresaTel: p.empresarios?.telefone || "",
           empresaEndereco: p.empresarios?.endereco_estabelecimento || "",
+                empresaBairro: p.empresarios?.bairro || "", empresaRef: p.empresarios?.ponto_referencia || "",
           clienteNome: p.cliente_nome,
           clienteTel: p.cliente_telefone, semCodigo: !!p.sem_codigo_entrega,
           rua: p.rua, num: p.numero,

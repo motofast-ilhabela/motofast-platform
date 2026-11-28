@@ -4633,6 +4633,7 @@ export default function App() {
                           <CampoCadastro rotulo="Nome do estabelecimento" valor={emp.nome}/>
                           <CampoCadastro rotulo="CNPJ" valor={emp.cnpj}/>
                           <CampoCadastro rotulo="Endereço" valor={emp.endereco_estabelecimento} largura="100%"/>
+                          <CampoCadastro rotulo="Ponto de referência (opcional)" valor={emp.ponto_referencia} largura="100%"/>
                           <CampoCadastro rotulo="Bairro" valor={emp.bairro}/>
                           <CampoCadastro rotulo="Telefone" valor={emp.telefone}/>
                           <CampoCadastro rotulo="Horário de funcionamento" valor={emp.horario_funcionamento}/>

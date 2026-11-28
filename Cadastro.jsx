@@ -229,7 +229,7 @@ function CadastroEmpresario({ onVoltar, onSucesso }) {
   const [aceitouTermos, setAceitouTermos] = useState(false);
   const [form, setForm] = useState({
     // Empresa
-    nomeEstab:"", cnpj:"", enderecoEstab:"", bairro:"", tel:"", horarioFuncionamento:"",
+    nomeEstab:"", cnpj:"", enderecoRua:"", enderecoNum:"", pontoReferencia:"", bairro:"", tel:"", horarioFuncionamento:"",
     // Dono
     nomeDono:"", cpfDono:"", rgDono:"", whatsappDono:"",
     // Sócio (opcional)
@@ -244,7 +244,8 @@ function CadastroEmpresario({ onVoltar, onSucesso }) {
     const e = {};
     if (!form.nomeEstab.trim()) e.nomeEstab = "Campo obrigatório";
     if (!form.cnpj.trim()) e.cnpj = "Campo obrigatório";
-    if (!form.enderecoEstab.trim()) e.enderecoEstab = "Campo obrigatório";
+    if (!form.enderecoRua.trim()) e.enderecoRua = "Campo obrigatório";
+    if (!form.enderecoNum.trim()) e.enderecoNum = "Campo obrigatório (o motoboy precisa do número pra achar sua loja)";
     if (!form.bairro.trim()) e.bairro = "Campo obrigatório";
     if (!form.tel.trim()) e.tel = "Campo obrigatório";
     if (!form.horarioFuncionamento.trim()) e.horarioFuncionamento = "Campo obrigatório";
@@ -308,7 +309,8 @@ function CadastroEmpresario({ onVoltar, onSucesso }) {
           dados: {
             nome: form.nomeEstab,
             cnpj: form.cnpj,
-            endereco_estabelecimento: form.enderecoEstab,
+            endereco_estabelecimento: `${form.enderecoRua.trim()}, ${form.enderecoNum.trim()}`,
+            ponto_referencia: form.pontoReferencia.trim() || null,
             bairro: form.bairro,
             telefone: form.tel,
             horario_funcionamento: form.horarioFuncionamento,
@@ -365,8 +367,12 @@ function CadastroEmpresario({ onVoltar, onSucesso }) {
             <div style={{flex:1}}><Inp label="CNPJ" obrigatorio value={form.cnpj} onChange={v=>set("cnpj",v)} placeholder="00.000.000/0001-00" erro={erros.cnpj}/></div>
             <div style={{flex:1}}><Inp label="Telefone" obrigatorio value={form.tel} onChange={v=>set("tel",v)} placeholder="(12) 3894-0000" erro={erros.tel}/></div>
           </div>
-          <Inp label="Endereço completo" obrigatorio value={form.enderecoEstab} onChange={v=>set("enderecoEstab",v)} placeholder="Ex: Rua da Padroeira, 45" erro={erros.enderecoEstab}/>
+          <div style={{display:"flex",gap:10}}>
+            <div style={{flex:3}}><Inp label="Rua / Avenida" obrigatorio value={form.enderecoRua} onChange={v=>set("enderecoRua",v)} placeholder="Ex: Rua da Padroeira" erro={erros.enderecoRua}/></div>
+            <div style={{flex:1}}><Inp label="Número" obrigatorio value={form.enderecoNum} onChange={v=>set("enderecoNum",v)} placeholder="45" erro={erros.enderecoNum}/></div>
+          </div>
           <Inp label="Bairro" obrigatorio value={form.bairro} onChange={v=>set("bairro",v)} placeholder="Ex: Vila, Perequê, Feiticeira..." erro={erros.bairro}/>
+          <Inp label="📌 Ponto de referência" value={form.pontoReferencia} onChange={v=>set("pontoReferencia",v)} placeholder="Ex: Próximo ao mercado, do lado da lotérica" hint="Opcional — ajuda o motoboy a achar sua loja mais rápido"/>
           <Inp label="🕐 Horário de funcionamento" obrigatorio value={form.horarioFuncionamento} onChange={v=>set("horarioFuncionamento",v)} placeholder="Ex: 08:00 às 18:00" erro={erros.horarioFuncionamento}/>
           <Btn onClick={avancar} full>Próximo →</Btn>
         </div>
