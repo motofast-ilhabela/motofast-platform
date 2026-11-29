@@ -504,6 +504,17 @@ function formatarCronometro(ms) {
   return h > 0 ? `${h}:${dois(m)}:${dois(sec)}` : `${dois(m)}:${dois(sec)}`;
 }
 
+// Adicionado em 28/11/2026: nome do ranking = primeiro nome + primeiro sobrenome, pulando
+// da/de/do/dos/das/e. Ex.: "David da Silva Oliveira" vira "David Silva" (antes aparecia "David Da").
+function nomeRanking(nomeCompleto) {
+  const partes = String(nomeCompleto || "").trim().split(/\s+/).filter(Boolean);
+  if (partes.length === 0) return "";
+  const ligacoes = new Set(["da", "de", "do", "dos", "das", "e"]);
+  const primeiro = partes[0];
+  const sobrenome = partes.slice(1).find(p => !ligacoes.has(p.toLowerCase()));
+  return sobrenome ? `${primeiro} ${sobrenome}` : primeiro;
+}
+
 function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCancelarItem }) {
   const [pedidosEntregues, setPedidosEntregues] = useState([]);
   const [saiuEstab, setSaiuEstab] = useState({});
@@ -1326,7 +1337,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
                           fontWeight:isEu?900:600,
                           fontSize:13,
                         }}>
-                          {mb.nome.split(" ").slice(0,2).join(" ")}
+                          {nomeRanking(mb.nome)}
                           {isEu && <span style={{color:"#34d399",fontSize:10,fontWeight:700,marginLeft:6,background:"#0d3d2e",padding:"1px 6px",borderRadius:8}}>VOCÊ</span>}
                         </span>
                         <div style={{textAlign:"right",flexShrink:0}}>
