@@ -64,11 +64,17 @@ export default async function handler(req, res) {
   try {
     const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
     const { data: pedidoAlvo, error: erroPedido } = await supabaseAdmin
-      .from("pedidos").select("id, status").eq("id", pedidoId).maybeSingle();
+      .from("pedidos").select("id, status, motoboys_cancelaram").eq("id", pedidoId).maybeSingle();
     if (erroPedido) return res.status(400).json({ error: erroPedido.message });
     if (!pedidoAlvo || pedidoAlvo.status !== "aguardando") {
       console.log("[notificar-motoboy-especifico] Pedido inexistente ou não está aguardando — nada enviado.", pedidoId);
       return res.status(409).json({ error: "Pedido não está aguardando motoboy" });
+    }
+    // 28/11/2026: se este motoboy já CANCELOU este pedido, não toca de novo em nenhum
+    // aparelho dele (o push vai por external_id, que cobre todos os celulares da conta).
+    if (Array.isArray(pedidoAlvo.motoboys_cancelaram) && pedidoAlvo.motoboys_cancelaram.map(String).includes(String(motoboyId))) {
+      console.log("[notificar-motoboy-especifico] Motoboy já cancelou este pedido — nada enviado.", motoboyId, pedidoId);
+      return res.status(200).json({ success: true, ignorado: "motoboy_cancelou" });
     }
   } catch (e) {
     console.error("[notificar-motoboy-especifico] Erro ao conferir o pedido:", e);

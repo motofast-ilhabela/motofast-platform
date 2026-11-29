@@ -56,7 +56,7 @@ export default async function handler(req, res) {
 
     // Só toca o alarme de pedido que existe e ainda está aguardando motoboy.
     const { data: pedidoAlvo, error: erroPedido } = await supabaseAdmin
-      .from("pedidos").select("id, status").eq("id", pedidoId).maybeSingle();
+      .from("pedidos").select("id, status, motoboys_cancelaram").eq("id", pedidoId).maybeSingle();
     if (erroPedido) return res.status(400).json({ error: erroPedido.message });
     if (!pedidoAlvo || pedidoAlvo.status !== "aguardando") {
       console.log("[notificar-motoboys] Pedido inexistente ou não está aguardando — nada enviado.", pedidoId);
@@ -103,6 +103,21 @@ export default async function handler(req, res) {
       idsElegiveis = idsCandidatos.filter(id =>
         !idsOcupados.has(id) || CONTAS_MONITORAMENTO_IDS.includes(id)
       );
+    }
+
+    // 28/11/2026: quem CANCELOU este pedido (pedidos.motoboys_cancelaram) nunca mais recebe o
+    // push dele. O push é enviado por external_id do motoboy, que o OneSignal entrega em TODOS
+    // os aparelhos da mesma conta; então excluir o id aqui vale pra todos os celulares dele.
+    // Ele continua recebendo os OUTROS pedidos normalmente.
+    const cancelaram = Array.isArray(pedidoAlvo.motoboys_cancelaram)
+      ? new Set(pedidoAlvo.motoboys_cancelaram.map(String))
+      : new Set();
+    if (cancelaram.size > 0) {
+      const antes = idsElegiveis.length;
+      idsElegiveis = idsElegiveis.filter(id => !cancelaram.has(String(id)));
+      if (antes !== idsElegiveis.length) {
+        console.log(`[notificar-motoboys] ${antes - idsElegiveis.length} motoboy(s) que cancelaram este pedido foram excluídos do push.`, pedidoId);
+      }
     }
 
     if (idsElegiveis.length === 0) {
