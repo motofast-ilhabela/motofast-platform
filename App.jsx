@@ -10,6 +10,7 @@ import RedefinirSenha from './RedefinirSenha.jsx'
 import TermosMotoboy from './TermosMotoboy.jsx'
 import TermosEmpresario from './TermosEmpresario.jsx'
 import ExcluirContaWeb from './ExcluirContaWeb.jsx'
+import PoliticaPrivacidade from './PoliticaPrivacidade.jsx'
 
 // ─── TELA DE LOGIN DO ADMIN ───────────────────────────────────────────────────
 function LoginAdmin() {
@@ -303,8 +304,12 @@ export default function App() {
         <Route path="/termos-motoboy" element={<TermosMotoboy />} />
         <Route path="/termos-empresario" element={<TermosEmpresario />} />
 
-        {/* Qualquer outro link redireciona pra tela inicial */}
         <Route path="/excluir-conta" element={<ExcluirContaWeb />} />
+
+        {/* Política de Privacidade — pública, sem login (exigida pela Google Play, 02/12/2026) */}
+        <Route path="/privacidade" element={<PoliticaPrivacidade />} />
+
+        {/* Qualquer outro link redireciona pra tela inicial */}
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
