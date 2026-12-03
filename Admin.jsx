@@ -3736,8 +3736,8 @@ function TurnosLivres({ motoboys }) {
                   <div style={{color:"#f9fafb",fontWeight:800,fontSize:14}}>🏍️ {nomeDe(i.motoboy_id)}</div>
                   <div style={{color:"#9ca3af",fontSize:12,textTransform:"capitalize"}}>{diaFmt(i.data)} · {rotulo(i.turno)}</div>
                   {i.perdeu_garantia
-                    ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:3}}>⚠️ Saiu do online{i.saiu_offline_em?` às ${fmtH(i.saiu_offline_em)}`:""} — perdeu a garantia (recebe só as entregas)</div>
-                    : <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>✅ Ficou online até o fim</div>}
+                    ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:3}}>⚠️ Ficou mais de 10 min offline{i.saiu_offline_em?` (saiu às ${fmtH(i.saiu_offline_em)})`:""} — perdeu a garantia (recebe só as entregas)</div>
+                    : <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>✅ Cumpriu o turno (sem ficar mais de 10 min offline)</div>}
                 </div>
                 <div style={{textAlign:"right"}}>
                   {fechado ? (<>

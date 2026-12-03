@@ -338,7 +338,8 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
 
 // ============================================================
 // TURNOS (04/11/2026) — o motoboy reserva sozinho um turno com garantia.
-// Regra: ficar ONLINE até o fim do turno; se sair antes, perde a garantia.
+// Regra (desde 02/12/2026): ficar ONLINE e disponível durante o turno; só perde a garantia se ficar
+// OFFLINE por mais de 10 minutos SEGUIDOS dentro do turno. Pausas curtas não contam; cada saída é contada separada.
 // ============================================================
 function TurnosMotoboy({ motoboyId }) {
   const [cfg, setCfg] = useState(null);
@@ -382,7 +383,7 @@ function TurnosMotoboy({ motoboyId }) {
 
   async function reservar(data, turno) {
     if (ocupado) return;
-    if (!window.confirm(`Reservar o turno ${turno === "almoco" ? "do almoço" : "da noite"} de ${diaFmt(data)}?\n\nVocê precisa ficar ONLINE e disponível até o fim do turno. Se sair do online antes, perde a garantia de ${fmtR(cfg.piso)}.`)) return;
+    if (!window.confirm(`Reservar o turno ${turno === "almoco" ? "do almoço" : "da noite"} de ${diaFmt(data)}?\n\nVocê precisa ficar ONLINE e disponível durante o turno. Se ficar offline por mais de 10 minutos seguidos, perde a garantia de ${fmtR(cfg.piso)}.`)) return;
     setOcupado(true);
     const { error } = await supabase.from("turnos_livres_inscricoes").insert({ data, turno, motoboy_id: motoboyId });
     setOcupado(false);
@@ -413,7 +414,7 @@ function TurnosMotoboy({ motoboyId }) {
       </div>
 
       <div style={{background:"#0f172a",border:"1px solid #1f2937",borderRadius:10,padding:"10px 14px",marginBottom:14,color:"#d1d5db",fontSize:12,lineHeight:1.5}}>
-        <b style={{color:"#fbbf24"}}>Como funciona:</b> depois de reservar, você pode sair do turno por conta própria só até {(() => { const t = Number(cfg.cancelar_ate_min ?? 150) || 0; const h = Math.floor(t/60), mi = t%60; return h > 0 ? (mi > 0 ? `${h}h${String(mi).padStart(2,"0")}` : `${h}h`) : `${mi} min`; })()} antes do início; depois disso, só pelo suporte. Você fica <b>online e disponível até o fim do turno</b>. Se as suas entregas somarem menos de {fmtR(cfg.piso)}, a MotoFast completa a diferença no pagamento. Se você <b>sair do online antes do fim</b>, perde a garantia e recebe só as entregas que fez.
+        <b style={{color:"#fbbf24"}}>Como funciona:</b> depois de reservar, você pode sair do turno por conta própria só até {(() => { const t = Number(cfg.cancelar_ate_min ?? 150) || 0; const h = Math.floor(t/60), mi = t%60; return h > 0 ? (mi > 0 ? `${h}h${String(mi).padStart(2,"0")}` : `${h}h`) : `${mi} min`; })()} antes do início; depois disso, só pelo suporte. Você fica <b>online e disponível durante o turno</b>. Se as suas entregas somarem menos de {fmtR(cfg.piso)}, a MotoFast completa a diferença no pagamento. Se você ficar <b>offline por mais de 10 minutos seguidos</b>, perde a garantia e recebe só as entregas que fez. Pausas curtas (até 10 minutos) não contam, e cada uma é contada separada.
       </div>
 
       {resumo.length === 0 && (
@@ -478,7 +479,7 @@ function TurnosMotoboy({ motoboyId }) {
               <div key={m.id} style={{background:"#111827",border:"1px solid #1f2937",borderRadius:10,padding:"10px 14px",marginBottom:8}}>
                 <div style={{color:"#f9fafb",fontWeight:700,fontSize:13,textTransform:"capitalize"}}>{diaFmt(m.data)} · {rotulo(m.turno)}</div>
                 {m.perdeu_garantia
-                  ? <div style={{color:"#f87171",fontSize:12,marginTop:3}}>Você saiu do online antes do fim — sem garantia neste turno.</div>
+                  ? <div style={{color:"#f87171",fontSize:12,marginTop:3}}>Você ficou mais de 10 minutos offline durante o turno — sem garantia neste turno.</div>
                   : m.fechado_em
                     ? <div style={{color:"#34d399",fontSize:12,marginTop:3}}>
                         ✅ Turno cumprido · entregas {fmtR(m.ganho_entregas)}{completar > 0 ? ` · a MotoFast completa ${fmtR(completar)}` : " · você bateu a meta"}
