@@ -1,7 +1,7 @@
 import { useEffect } from "react"
 
 // ─── POLÍTICA DE PRIVACIDADE (página pública, sem login) ─────────────────────
-// Criada em 02/12/2026 e atualizada no mesmo dia com as respostas do app nativo.
+// Criada em 02/12/2026. Atualizada em 04/12/2026: localização do motoboy durante a entrega (app nativo 1.0.9).
 // Endereço: /privacidade. Precisa abrir sem login para qualquer pessoa (exigência da Google Play).
 // Se o sistema ou o app passar a coletar algo novo (dado, permissão, serviço de terceiros),
 // atualize os itens abaixo e a data de "Última atualização".
@@ -62,7 +62,7 @@ export default function PoliticaPrivacidade() {
   useTitulo("Política de Privacidade – MotoFast Entregas")
   return (
     <Pagina>
-      <Topo titulo="Política de Privacidade" sub="MotoFast Entregas · Última atualização: 02/12/2026" />
+      <Topo titulo="Política de Privacidade" sub="MotoFast Entregas · Última atualização: 04/12/2026" />
 
       <Secao n="1" titulo="Quem somos">
         <P>A MotoFast Entregas é uma plataforma que conecta lojistas e motoboys para entregas, nas cidades onde estiver disponível. Funciona pelo site e pelo aplicativo.</P>
@@ -85,12 +85,14 @@ export default function PoliticaPrivacidade() {
       </Secao>
 
       <Secao n="3" titulo="Localização do motoboy">
+        <P>A localização do motoboy, precisa e aproximada, é usada somente durante a entrega.</P>
         <Lista>
-          <Li><Forte>Quando coletamos:</Forte> somente enquanto o motoboy está com uma entrega em andamento, e enquanto o aplicativo está em uso. Fora de uma entrega, a localização não é coletada.</Li>
-          <Li><Forte>Para que serve:</Forte> para o empresário acompanhar a entrega, para confirmar a chegada do motoboy na loja e para organizar as chamadas.</Li>
-          <Li><Forte>Quem vê:</Forte> o empresário daquele pedido, durante a entrega, e a administração da MotoFast.</Li>
-          <Li><Forte>Onde fica guardada:</Forte> no banco de dados do sistema. Guardamos apenas a última posição enviada, que é substituída a cada atualização, sem histórico de trajeto. A posição do momento em que o motoboy marca "cheguei na loja" fica registrada no pedido.</Li>
-          <Li><Forte>Quando para:</Forte> a coleta termina quando a entrega termina. O motoboy também pode negar ou retirar a permissão de localização nas configurações do aparelho, e então a localização deixa de ser enviada.</Li>
+          <Li><Forte>Quando coletamos:</Forte> somente durante a entrega, desde o momento em que o motoboy aceita a corrida até ela ser finalizada ou cancelada, ou até o motoboy ficar offline ou sair do aplicativo. Fora desse período, a localização não é coletada.</Li>
+          <Li><Forte>Com o aplicativo minimizado ou a tela apagada:</Forte> a coleta continua enquanto a entrega estiver em andamento. Nesse período o Android mostra uma notificação fixa: "MotoFast está usando sua localização durante a entrega". O aplicativo não usa a permissão de localização em segundo plano.</Li>
+          <Li><Forte>Permissão opcional:</Forte> antes de pedir a permissão, o aplicativo mostra uma explicação com os botões "Permitir" e "Agora não". Se o motoboy negar, ele continua trabalhando normalmente, apenas sem o rastreio da entrega. A localização é opcional. O motoboy também pode retirar a permissão a qualquer momento nas configurações do aparelho.</Li>
+          <Li><Forte>Para que serve:</Forte> para o empresário e o cliente acompanharem a entrega, para confirmar a chegada do motoboy na loja e para organizar as chamadas.</Li>
+          <Li><Forte>Quem vê:</Forte> o empresário daquele pedido, a administração da MotoFast e quem receber o link de rastreio que o empresário envia ao cliente.</Li>
+          <Li><Forte>Onde fica guardada:</Forte> no banco de dados do sistema, com a conexão protegida (criptografada). Guardamos apenas a última posição enviada, que é substituída a cada atualização, sem histórico de trajeto. A posição do momento em que o motoboy marca "cheguei na loja" fica registrada no pedido.</Li>
         </Lista>
       </Secao>
 
@@ -107,7 +109,7 @@ export default function PoliticaPrivacidade() {
           <Li><Forte>Vercel:</Forte> servidor do sistema.</Li>
           <Li><Forte>Google:</Forte> cálculo da localização e da distância a partir de endereços, e o Gerenciador de Senhas, se você aceitar salvar a senha.</Li>
         </Lista>
-        <P>Esses provedores só tratam os dados para o funcionamento do serviço. <Forte>Não há anúncios, não vendemos dados pessoais</Forte> e o aplicativo não usa ferramentas de estatísticas ou de relatório de erros.</P>
+        <P>Esses provedores só tratam os dados para o funcionamento do serviço. <Forte>Não há anúncios, não vendemos dados pessoais</Forte> e o aplicativo não usa Analytics (estatísticas de uso) nem relatório de erros.</P>
       </Secao>
 
       <Secao n="6" titulo="Armazenamento e segurança">
