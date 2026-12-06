@@ -317,8 +317,11 @@ async function calcularPrioridade() {
   });
 
   if (janelaAtiva) {
-    const { data: mb } = await supabase.from("motoboys").select("id")
-      .eq("id", janelaAtiva.motoboy_id).eq("online", true).eq("ativo", true).eq("banido", false).eq("bloqueado", false).maybeSingle();
+    // 06/12/2026: a tabela motoboys deixou de ser legível por qualquer conta logada (guarda CPF,
+    // RG, PIX). Esta checagem ("está online e liberado?") passou pela função segura do banco
+    // motoboys_elegiveis, que devolve só os ids elegíveis.
+    const { data: idsElegPrio } = await supabase.rpc("motoboys_elegiveis", { p_ids: [janelaAtiva.motoboy_id] });
+    const mb = (idsElegPrio && idsElegPrio.length > 0) ? { id: (typeof idsElegPrio[0] === "string" ? idsElegPrio[0] : idsElegPrio[0]?.motoboys_elegiveis || idsElegPrio[0]?.id) } : null;
     if (mb) {
       const { data: ocupado } = await supabase.from("pedidos").select("id")
         .eq("motoboy_id", mb.id).in("status", ["aceito", "saiu_estabelecimento"]).limit(1);
@@ -359,10 +362,10 @@ async function calcularPrioridade() {
 // bloqueado) — antes não checava isso, e uma conta bloqueada continuava
 // recebendo aviso normalmente.
 async function idsMonitoramentoElegiveis() {
-  const { data } = await supabase.from("motoboys").select("id")
-    .in("id", CONTAS_MONITORAMENTO_IDS)
-    .eq("online", true).eq("ativo", true).eq("banido", false).eq("bloqueado", false);
-  return (data || []).map(m => m.id);
+  // 06/12/2026: mesma troca da checagem de prioridade — usa a função segura motoboys_elegiveis
+  // (devolve só os ids online, ativos, não banidos e não bloqueados) em vez de ler a tabela motoboys.
+  const { data } = await supabase.rpc("motoboys_elegiveis", { p_ids: CONTAS_MONITORAMENTO_IDS });
+  return (data || []).map(x => (typeof x === "string" ? x : (x?.motoboys_elegiveis || x?.id))).filter(Boolean);
 }
 
 // Retorna a data (AAAA-MM-DD) da segunda-feira que inicia a semana REAL (segunda a
