@@ -21,6 +21,16 @@ function repetidoRecente(chave) {
   return false;
 }
 
+// Muro de contas de teste (07/12/2026): descobre se o pedido é de uma loja marcada
+// como conta de teste (empresarios.conta_teste). Pedido de teste só vai para
+// motoboy de teste; pedido real só vai para motoboy real.
+async function pedidoEhDeTeste(supabaseAdmin, empresarioId) {
+  if (!empresarioId) return false;
+  const { data } = await supabaseAdmin
+    .from('empresarios').select('conta_teste').eq('id', empresarioId).maybeSingle();
+  return data?.conta_teste === true;
+}
+
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -56,7 +66,7 @@ export default async function handler(req, res) {
 
     // Só toca o alarme de pedido que existe e ainda está aguardando motoboy.
     const { data: pedidoAlvo, error: erroPedido } = await supabaseAdmin
-      .from("pedidos").select("id, status, motoboys_cancelaram").eq("id", pedidoId).maybeSingle();
+      .from("pedidos").select("id, status, motoboys_cancelaram, empresario_id").eq("id", pedidoId).maybeSingle();
     if (erroPedido) return res.status(400).json({ error: erroPedido.message });
     if (!pedidoAlvo || pedidoAlvo.status !== "aguardando") {
       console.log("[notificar-motoboys] Pedido inexistente ou não está aguardando — nada enviado.", pedidoId);
@@ -66,6 +76,10 @@ export default async function handler(req, res) {
       console.log("[notificar-motoboys] Mesmo push enviado há menos de 30 s — ignorado.", pedidoId);
       return res.status(200).json({ success: true, ignorado: "repetido_30s" });
     }
+
+    // Muro de contas de teste (07/12/2026): pedido de loja de teste só avisa motoboys de
+    // teste; pedido de loja real só avisa motoboys reais.
+    const pedidoTeste = await pedidoEhDeTeste(supabaseAdmin, pedidoAlvo.empresario_id);
 
     // CORRIGIDO em 02/10/2026: antes esse endpoint mandava o push pra "Total
     // Subscriptions" — todo aparelho que já autorizou notificação alguma
@@ -81,7 +95,8 @@ export default async function handler(req, res) {
       .eq("online", true)
       .eq("ativo", true)
       .eq("banido", false)
-      .eq("bloqueado", false);
+      .eq("bloqueado", false)
+      .eq("conta_teste", pedidoTeste);
     if (erroCandidatos) {
       console.error("[notificar-motoboys] Erro ao buscar candidatos:", erroCandidatos);
       return res.status(400).json({ error: erroCandidatos.message });

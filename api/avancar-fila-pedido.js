@@ -43,6 +43,16 @@ const CONTAS_MONITORAMENTO = [
   { id: "a8cc6740-ca4d-4bb1-9292-0b81ce8f18be" }, // Alencar Andrade
 ];
 
+// Muro de contas de teste (07/12/2026): descobre se o pedido é de uma loja marcada
+// como conta de teste (empresarios.conta_teste). Pedido de teste só vai para
+// motoboy de teste; pedido real só vai para motoboy real.
+async function pedidoEhDeTeste(supabaseAdmin, empresarioId) {
+  if (!empresarioId) return false;
+  const { data } = await supabaseAdmin
+    .from('empresarios').select('conta_teste').eq('id', empresarioId).maybeSingle();
+  return data?.conta_teste === true;
+}
+
 export default async function handler(req, res) {
   // CORS — adicionado em 07/09/2026 pra permitir chamadas vindas do app
   // nativo (Capacitor/WebView). Fica ANTES até do log de debug de propósito,
@@ -84,7 +94,7 @@ export default async function handler(req, res) {
     // cancelado, a corrente para aqui, sem fazer mais nada.
     const { data: pedido, error: erroPedido } = await supabaseAdmin
       .from('pedidos')
-      .select('id, status, criado_em, bairro, cliente_nome, taxa_motoboy')
+      .select('id, status, criado_em, bairro, cliente_nome, taxa_motoboy, empresario_id')
       .eq('id', pedido_id)
       .maybeSingle();
 
@@ -106,13 +116,17 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, motivo: 'janela de 10 minutos esgotada, encerrando rodízio' });
     }
 
+    // Muro de contas de teste (07/12/2026): só entram motoboys do mesmo lado do pedido
+    const pedidoTeste = await pedidoEhDeTeste(supabaseAdmin, pedido.empresario_id);
+
     // 3) Busca motoboys online, ativos (não bloqueados) e não banidos
     const { data: motoboysOnline, error: erroMotoboys } = await supabaseAdmin
       .from('motoboys')
       .select('id, nome_completo, bairro_base')
       .eq('online', true)
       .eq('ativo', true)
-      .eq('banido', false);
+      .eq('banido', false)
+      .eq('conta_teste', pedidoTeste);
 
     if (erroMotoboys || !motoboysOnline || motoboysOnline.length === 0) {
       return res.status(200).json({

@@ -22,6 +22,16 @@
 // aparecer nada na tela de ninguém.
 import { createClient } from '@supabase/supabase-js';
 
+// Muro de contas de teste (07/12/2026): descobre se o pedido é de uma loja marcada
+// como conta de teste (empresarios.conta_teste). Pedido de teste só vai para
+// motoboy de teste; pedido real só vai para motoboy real.
+async function pedidoEhDeTeste(supabaseAdmin, empresarioId) {
+  if (!empresarioId) return false;
+  const { data } = await supabaseAdmin
+    .from("empresarios").select("conta_teste").eq("id", empresarioId).maybeSingle();
+  return data?.conta_teste === true;
+}
+
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
@@ -59,7 +69,7 @@ export default async function handler(req, res) {
     // ele não é "oferta cancelada", é a corrida dele de verdade agora).
     const { data: pedido, error: erroPedido } = await supabaseAdmin
       .from("pedidos")
-      .select("id, motoboy_id")
+      .select("id, motoboy_id, empresario_id")
       .eq("id", pedidoId)
       .maybeSingle();
     if (erroPedido) {
@@ -70,13 +80,17 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: "Pedido não encontrado" });
     }
 
+    // Muro de contas de teste (07/12/2026): só avisa motoboys do mesmo lado do pedido.
+    const pedidoTeste = await pedidoEhDeTeste(supabaseAdmin, pedido.empresario_id);
+
     // Elegíveis: online, ativos, não banidos, e diferentes de quem aceitou.
     let query = supabaseAdmin
       .from("motoboys")
       .select("id")
       .eq("online", true)
       .eq("ativo", true)
-      .eq("banido", false);
+      .eq("banido", false)
+      .eq("conta_teste", pedidoTeste);
     if (pedido.motoboy_id) {
       query = query.neq("id", pedido.motoboy_id);
     }

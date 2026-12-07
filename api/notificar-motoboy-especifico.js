@@ -33,6 +33,16 @@ function repetidoRecente(chave) {
   return false;
 }
 
+// Muro de contas de teste (07/12/2026): descobre se o pedido é de uma loja marcada
+// como conta de teste (empresarios.conta_teste). Pedido de teste só vai para
+// motoboy de teste; pedido real só vai para motoboy real.
+async function pedidoEhDeTeste(supabaseAdmin, empresarioId) {
+  if (!empresarioId) return false;
+  const { data } = await supabaseAdmin
+    .from('empresarios').select('conta_teste').eq('id', empresarioId).maybeSingle();
+  return data?.conta_teste === true;
+}
+
 export default async function handler(req, res) {
   // CORS — adicionado em 07/09/2026 pra permitir chamadas vindas do app
   // nativo (Capacitor/WebView), que faz preflight OPTIONS antes do POST de
@@ -64,11 +74,21 @@ export default async function handler(req, res) {
   try {
     const supabaseAdmin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
     const { data: pedidoAlvo, error: erroPedido } = await supabaseAdmin
-      .from("pedidos").select("id, status, motoboys_cancelaram").eq("id", pedidoId).maybeSingle();
+      .from("pedidos").select("id, status, motoboys_cancelaram, empresario_id").eq("id", pedidoId).maybeSingle();
     if (erroPedido) return res.status(400).json({ error: erroPedido.message });
     if (!pedidoAlvo || pedidoAlvo.status !== "aguardando") {
       console.log("[notificar-motoboy-especifico] Pedido inexistente ou não está aguardando — nada enviado.", pedidoId);
       return res.status(409).json({ error: "Pedido não está aguardando motoboy" });
+    }
+    // Muro de contas de teste (07/12/2026): pedido de loja de teste só toca em motoboy de teste,
+    // e pedido de loja real nunca toca em motoboy de teste.
+    const { data: motoboyAlvo } = await supabaseAdmin
+      .from("motoboys").select("conta_teste").eq("id", motoboyId).maybeSingle();
+    const motoboyTeste = motoboyAlvo?.conta_teste === true;
+    const pedidoTeste = await pedidoEhDeTeste(supabaseAdmin, pedidoAlvo.empresario_id);
+    if (motoboyTeste !== pedidoTeste) {
+      console.log("[notificar-motoboy-especifico] Motoboy e pedido de lados diferentes (conta de teste) — nada enviado.", motoboyId, pedidoId);
+      return res.status(200).json({ success: true, ignorado: "lado_conta_teste" });
     }
     // 28/11/2026: se este motoboy já CANCELOU este pedido, não toca de novo em nenhum
     // aparelho dele (o push vai por external_id, que cobre todos os celulares da conta).
