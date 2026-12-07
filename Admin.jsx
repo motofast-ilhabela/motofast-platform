@@ -988,6 +988,21 @@ function Motoboys({ motoboys, setMotoboys, historico, focoBanidos }) {
     setModalCad(false); setForm(FVAZIO);
   }
 
+  // Marca de "conta de teste" (07/12/2026): só o Admin liga/desliga. Motoboy de teste só
+  // recebe pedidos de lojas de teste e fica fora do ranking e dos relatórios reais.
+  async function alternarContaTeste(id) {
+    const mb = motoboys.find(m=>m.id===id);
+    if (!mb) return;
+    const novo = !mb.contaTeste;
+    const msg = novo
+      ? `Marcar "${mb.nomeCompleto}" como CONTA DE TESTE?\n\nEle só receberá pedidos de lojas de teste e sai do ranking e dos relatórios reais.`
+      : `Tirar a marca de teste de "${mb.nomeCompleto}"?\n\nEle volta a valer como motoboy real (recebe pedidos de lojas reais).`;
+    if (!window.confirm(msg)) return;
+    const { error } = await supabase.from("motoboys").update({conta_teste: novo}).eq("id", id);
+    if (error) { alert("⚠️ Não consegui alterar a marca de teste: " + error.message); return; }
+    setMotoboys(p=>p.map(m=>m.id===id?{...m,contaTeste:novo}:m));
+  }
+
   async function bloquear(id) {
     const mb = motoboys.find(m=>m.id===id);
     const acao = mb.ativo ? "bloquear" : "desbloquear";
@@ -1107,6 +1122,7 @@ function Motoboys({ motoboys, setMotoboys, historico, focoBanidos }) {
               <div style={{flex:1,minWidth:180}}>
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:3,flexWrap:"wrap"}}>
                   <span style={{color:"#f9fafb",fontWeight:800,fontSize:15}}>{mb.nomeCompleto}</span>
+                  {mb.contaTeste && <Tag label="🧪 TESTE" cor="#f59e0b"/>}
                   <Tag label={mb.online?"🟢 Online":"⚫ Offline"} cor={mb.online?"#34d399":"#4b5563"}/>
                   {!mb.ativo && <Tag label="🔒 Bloqueado" cor="#f59e0b"/>}
                 </div>
@@ -1123,6 +1139,7 @@ function Motoboys({ motoboys, setMotoboys, historico, focoBanidos }) {
                 <Btn small cor="cinza" onClick={()=>setDetalhe(mb.id)}>📋 Detalhes</Btn>
                 <Btn small cor={mb.ativo?"cinza":"amarelo"} onClick={()=>bloquear(mb.id)}>{mb.ativo?"🔒 Bloquear":"🔓 Desbloquear"}</Btn>
                 <Btn small cor="perigo" onClick={()=>{setModalBanir(mb.id);setMotivo("");}}>⛔ Banir</Btn>
+                <Btn small cor={mb.contaTeste?"amarelo":"cinza"} onClick={()=>alternarContaTeste(mb.id)}>🧪 {mb.contaTeste?"Tirar marca de teste":"Marcar como teste"}</Btn>
               </div>
             </div>
           </Card>
@@ -1492,6 +1509,21 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
     }));
   }
 
+  // Marca de "conta de teste" (07/12/2026): só o Admin liga/desliga. Conta de teste só
+  // enxerga/recebe pedidos de outras contas de teste e fica fora de cobranças e relatórios.
+  async function alternarContaTeste(id) {
+    const emp = empresarios.find(e=>e.id===id);
+    if (!emp) return;
+    const novo = !emp.contaTeste;
+    const msg = novo
+      ? `Marcar "${emp.nome}" como CONTA DE TESTE?\n\nOs pedidos dela só serão vistos por motoboys de teste e ela sai das cobranças e dos relatórios.`
+      : `Tirar a marca de teste de "${emp.nome}"?\n\nEla volta a valer como estabelecimento real (pedidos para motoboys reais, cobranças e relatórios).`;
+    if (!window.confirm(msg)) return;
+    const { error } = await supabase.from("empresarios").update({conta_teste: novo}).eq("id", id);
+    if (error) { alert("⚠️ Não consegui alterar a marca de teste: " + error.message); return; }
+    setEmpresarios(p=>p.map(e=>e.id===id?{...e,contaTeste:novo}:e));
+  }
+
   async function toggleBloqueio(id) {
     const emp = empresarios.find(e=>e.id===id);
     await supabase.from("empresarios").update({bloqueado: !emp.bloqueado}).eq("id", id);
@@ -1615,7 +1647,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
   }
 
   const bloqueados = empresarios.filter(e=>e.bloqueado).length;
-  const inadimplentes = empresarios.filter(e=>!e.mensalidadePaga&&!e.planoGratis).length;
+  const inadimplentes = empresarios.filter(e=>!e.contaTeste&&!e.mensalidadePaga&&!e.planoGratis).length;
   // Lista já com os dois filtros aplicados: nome (busca) + bloqueado (quando o
   // filtro "só bloqueados" está ativo). Numa variável só, pra não repetir a
   // mesma expressão de filtro em vários lugares do JSX abaixo.
@@ -1625,7 +1657,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
 
   const hojeEhSegunda = new Date().getDay() === 1;
   const paraCobrar = empresarios.filter(e=>
-    e.planoPagamento==="semanal" && !e.planoGratis && !e.mensalidadePaga && !hojeEhSegunda
+    !e.contaTeste && e.planoPagamento==="semanal" && !e.planoGratis && !e.mensalidadePaga && !hojeEhSegunda
   );
 
   function mensagemCobranca(emp) {
@@ -1708,6 +1740,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
               <div style={{flex:1,minWidth:180}}>
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4,flexWrap:"wrap"}}>
                   <span style={{color:"#f9fafb",fontWeight:800,fontSize:15}}>{emp.nome}</span>
+                  {emp.contaTeste && <Tag label="🧪 TESTE" cor="#f59e0b"/>}
                   {emp.bloqueado ? <Tag label="⛔ BLOQUEADO" cor="#ef4444"/> : emp.planoGratis ? <Tag label="🎁 Grátis" cor="#a78bfa"/> : <Tag label="✅ Ativo" cor="#34d399"/>}
                   <Tag label={emp.planoPagamento==="mensal"?"🗓️ Mensal":"📋 Semanal"} cor="#60a5fa"/>
                   <Tag label={(emp.modeloPrecificacao||"km")==="bairro"?"🗺️ Por bairro":"📍 Por km"} cor={(emp.modeloPrecificacao||"km")==="bairro"?"#a78bfa":"#34d399"}/>
@@ -1786,6 +1819,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                 <Btn small cor={emp.prioridadePaga?"roxo":"cinza"} onClick={()=>togglePrioridadePaga(emp.id)}>{emp.prioridadePaga?"⭐ Prioridade Ativa":"⭐ Ativar Prioridade"}</Btn>
                 <Btn small cor={emp.bloqueado?"verde":"perigo"} onClick={()=>toggleBloqueio(emp.id)}>{emp.bloqueado?"🔓 Desbloquear":"⛔ Bloquear"}</Btn>
                 <Btn small cor="cinza" onClick={()=>abrirEmp(emp)}>⚙️ Gerenciar</Btn>
+                <Btn small cor={emp.contaTeste?"amarelo":"cinza"} onClick={()=>alternarContaTeste(emp.id)}>🧪 {emp.contaTeste?"Tirar marca de teste":"Marcar como teste"}</Btn>
               </div>
             </div>
           </Card>
@@ -4182,6 +4216,7 @@ export default function App() {
         online: m.online || false,
         ativo: !m.bloqueado,
         banido: m.banido || false,
+        contaTeste: m.conta_teste === true,
         motivoBanimento: m.motivo_banimento || null,
         dataBanimento: m.data_banimento || null,
       }));
@@ -4218,6 +4253,7 @@ export default function App() {
         aprovadoEm: e.aprovado_em || null,
         criadoEm: e.criado_em || null,
         modeloPrecificacao: e.modelo_precificacao || "km",
+        contaTeste: e.conta_teste === true,
       }));
 
       const clis = (cliRes.data || []).map(c => ({
@@ -4234,8 +4270,13 @@ export default function App() {
         lng: c.longitude ?? null,
       }));
 
+      // Contas de teste (07/12/2026): pedidos de loja de teste ou de motoboy de teste ficam
+      // FORA do histórico real, e portanto fora de repasse, cobranças, taxas e totais.
+      const idsEmpTeste = new Set(emps.filter(e => e.contaTeste).map(e => e.id));
+      const idsMbTeste = new Set(mbs.filter(m => m.contaTeste).map(m => m.id));
       const hist = (pedRes.data || [])
         .filter(p => p.status === "entregue" || p.status === "cancelado")
+        .filter(p => !idsEmpTeste.has(p.empresario_id) && !idsMbTeste.has(p.motoboy_id))
         .map(p => {
           const criadoEm = new Date(p.criado_em);
           const mes = criadoEm.getMonth() + 1;
@@ -4335,7 +4376,7 @@ export default function App() {
 
       const { data: ativosDB } = await supabase
         .from("pedidos")
-        .select("*, motoboys!motoboy_id(nome_completo, telefone), empresarios(nome)")
+        .select("*, motoboys!motoboy_id(nome_completo, telefone), empresarios(nome, conta_teste)")
         .in("status", ["aguardando","aceito","saiu_estabelecimento"])
         .order("criado_em", { ascending: true });
 
@@ -4350,7 +4391,7 @@ export default function App() {
       if (corridaIdsAtivas.length > 0) {
         const { data } = await supabase
           .from("pedidos")
-          .select("*, motoboys!motoboy_id(nome_completo, telefone), empresarios(nome)")
+          .select("*, motoboys!motoboy_id(nome_completo, telefone), empresarios(nome, conta_teste)")
           .eq("status", "entregue")
           .in("corrida_id", corridaIdsAtivas);
         entreguesDaCorridaAtiva = data || [];
@@ -4366,7 +4407,7 @@ export default function App() {
         motoboyId: p.motoboy_id,
         motoboyNome: p.motoboys?.nome_completo || null,
         motoboyTel: p.motoboys?.telefone || null,
-        empresaNome: p.empresarios?.nome || "Estabelecimento",
+        empresaNome: (p.empresarios?.conta_teste ? "🧪 TESTE · " : "") + (p.empresarios?.nome || "Estabelecimento"),
         criadoEm: new Date(p.criado_em).getTime(),
         aceitoEm: p.aceito_em ? new Date(p.aceito_em).getTime() : null,
         chegouLojaEm: p.chegou_loja_em ? new Date(p.chegou_loja_em).getTime() : null,
@@ -4482,8 +4523,11 @@ export default function App() {
   const entregasDaSemanaDash = historico.filter(e=>e.status==="Entregue"&&e.semana===segundaAtualDash);
   const saldo = entregasDaSemanaDash.reduce((s,e)=>s+e.lucro,0).toFixed(2);
   const pagoMotoboysSemanaDash = entregasDaSemanaDash.reduce((s,e)=>s+e.taxaMotoboy,0).toFixed(2);
-  const bloqueados = empresarios.filter(e=>e.bloqueado).length;
-  const banidos   = motoboys.filter(m=>m.banido).length;
+  // Contas de teste (07/12/2026) ficam fora dos números e das telas de cobrança/repasse.
+  const motoboysReais = motoboys.filter(m=>!m.contaTeste);
+  const empresariosReais = empresarios.filter(e=>!e.contaTeste);
+  const bloqueados = empresariosReais.filter(e=>e.bloqueado).length;
+  const banidos   = motoboysReais.filter(m=>m.banido).length;
 
   const ABAS = [
     {id:"dashboard",label:"📊 Dashboard"},
@@ -4679,15 +4723,15 @@ export default function App() {
           </div>
         )}
 
-        {aba==="dashboard" && <><ConfigTaxasCard/><Dashboard historico={historico} motoboys={motoboys} empresarios={empresarios}/></>}
-        {aba==="corridas"         && <CorridasAtivas corridasAtivas={corridasAtivas} onRecarregar={carregarTudo} motoboys={motoboys}/>}
-        {aba==="repasse"          && <Repasse historico={historico} setHistorico={setHistorico} motoboys={motoboys} empresarios={empresarios}/>}
+        {aba==="dashboard" && <><ConfigTaxasCard/><Dashboard historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/></>}
+        {aba==="corridas"         && <CorridasAtivas corridasAtivas={corridasAtivas} onRecarregar={carregarTudo} motoboys={motoboysReais}/>}
+        {aba==="repasse"          && <Repasse historico={historico} setHistorico={setHistorico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
         {aba==="motoboys"         && <Motoboys motoboys={motoboys} setMotoboys={setMotoboys} historico={historico} focoBanidos={focoBanidosMb}/>}
-        {aba==="turnoslivres"     && <TurnosLivres motoboys={motoboys}/>}
-        {aba==="estabelecimentos" && <Estabelecimentos empresarios={empresarios} setEmpresarios={setEmpresarios} historico={historico} motoboys={motoboys} onRecarregar={carregarTudo} focoBloqueados={focoBloqueadosEstab}/>}
-        {aba==="clientes"         && <Clientes clientes={clientes} setClientes={setClientes} historico={historico} empresarios={empresarios}/>}
-        {aba==="historico"        && <Historico historico={historico} motoboys={motoboys} empresarios={empresarios}/>}
-        {aba==="avaliacoes"        && <Avaliacoes avaliacoes={avaliacoes} motoboys={motoboys}/>}
+        {aba==="turnoslivres"     && <TurnosLivres motoboys={motoboysReais}/>}
+        {aba==="estabelecimentos" && <Estabelecimentos empresarios={empresarios} setEmpresarios={setEmpresarios} historico={historico} motoboys={motoboysReais} onRecarregar={carregarTudo} focoBloqueados={focoBloqueadosEstab}/>}
+        {aba==="clientes"         && <Clientes clientes={clientes} setClientes={setClientes} historico={historico} empresarios={empresariosReais}/>}
+        {aba==="historico"        && <Historico historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
+        {aba==="avaliacoes"        && <Avaliacoes avaliacoes={avaliacoes} motoboys={motoboysReais}/>}
       </div>
     </div>
   );
