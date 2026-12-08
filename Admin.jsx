@@ -3517,11 +3517,27 @@ function ProgressoTurno({ fez, qtd, meta }) {
   );
 }
 
+// Recusas do motoboy dentro do turno (08/12/2026): cada vez que ele tocou em "Recusar" numa corrida.
+function RecusasTurno({ lista }) {
+  const hora = (ts) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const mostrar = lista.slice(0, 6);
+  return (
+    <div style={{marginTop:6,background:"#3d1010",border:"1px solid #ef444466",borderRadius:8,padding:"6px 10px",maxWidth:420}}>
+      <div style={{color:"#f87171",fontWeight:800,fontSize:12}}>❌ Recusou {lista.length} corrida{lista.length!==1?"s":""} neste turno</div>
+      {mostrar.map((r, k) => (
+        <div key={k} style={{color:"#fca5a5",fontSize:12,marginTop:2}}>{hora(r.hora)} · {r.loja}{r.bairro ? ` (${r.bairro})` : ""}</div>
+      ))}
+      {lista.length > mostrar.length && <div style={{color:"#fca5a5",fontSize:11,marginTop:2}}>e mais {lista.length - mostrar.length}...</div>}
+    </div>
+  );
+}
+
 function TurnosLivres({ motoboys }) {
   const [cfg, setCfg] = useState(null);
   const [vagas, setVagas] = useState({});
   const [insc, setInsc] = useState([]);
   const [prog, setProg] = useState({});
+  const [recusas, setRecusas] = useState({});
   const [carregando, setCarregando] = useState(true);
   const [addSel, setAddSel] = useState({});
   const [diasSel, setDiasSel] = useState([]);
@@ -3607,6 +3623,36 @@ function TurnosLivres({ motoboys }) {
           mapa[x.id] = { fez: +fez.toFixed(2), qtd };
         });
         setProg(mapa);
+      }
+      // Recusas (08/12/2026): le acoes_motoboy (acao = "recusado", gravada pelo app quando o motoboy
+      // toca em Recusar) dentro da janela de cada turno, e junta o nome da loja e o bairro do pedido.
+      const todas = (i || [])
+        .filter(x => !x.cancelado_em)
+        .map(x => ({ x, j: janelaDe(x.data, x.turno) }))
+        .filter(o => o.j && agora >= o.j.ini.getTime());
+      if (todas.length === 0) {
+        setRecusas({});
+      } else {
+        const idsMb = [...new Set(todas.map(o => o.x.motoboy_id))];
+        const desde = new Date(Math.min(...todas.map(o => o.j.ini.getTime()))).toISOString();
+        const { data: acs } = await supabase.from("acoes_motoboy")
+          .select("motoboy_id, pedido_id, criado_em")
+          .eq("acao", "recusado").in("motoboy_id", idsMb).gte("criado_em", desde)
+          .order("criado_em", { ascending: true });
+        const idsPed = [...new Set((acs || []).map(a => a.pedido_id).filter(Boolean))];
+        const infoPed = {};
+        if (idsPed.length > 0) {
+          const { data: ps } = await supabase.from("pedidos").select("id, bairro, empresarios(nome)").in("id", idsPed);
+          (ps || []).forEach(pd => { infoPed[pd.id] = { bairro: pd.bairro, loja: pd.empresarios?.nome }; });
+        }
+        const mr = {};
+        todas.forEach(({ x, j }) => {
+          const lista = (acs || [])
+            .filter(a => a.motoboy_id === x.motoboy_id && new Date(a.criado_em) >= j.ini && new Date(a.criado_em) < j.fim)
+            .map(a => ({ hora: a.criado_em, loja: infoPed[a.pedido_id]?.loja || "Estabelecimento", bairro: infoPed[a.pedido_id]?.bairro || "" }));
+          if (lista.length > 0) mr[x.id] = lista;
+        });
+        setRecusas(mr);
       }
     } catch (e) { console.log("Nao consegui calcular o progresso dos turnos:", e); }
     setCarregando(false);
@@ -3788,6 +3834,7 @@ function TurnosLivres({ motoboys }) {
                       <button onClick={() => removerReserva(r.id)} style={{background:"transparent",border:"1px solid #ef444466",color:"#f87171",borderRadius:6,fontSize:11,cursor:"pointer",padding:"2px 8px"}}>remover</button>
                     </div>
                     {prog[r.id] && <ProgressoTurno fez={prog[r.id].fez} qtd={prog[r.id].qtd} meta={Number(r.piso ?? cfg.piso) || 0}/>}
+                    {recusas[r.id] && <RecusasTurno lista={recusas[r.id]}/>}
                   </div>
                 ))}
                 <div style={{marginTop:6}}>
@@ -3833,6 +3880,7 @@ function TurnosLivres({ motoboys }) {
                   {i.perdeu_garantia
                     ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:3}}>⚠️ Ficou mais de 10 min offline{i.saiu_offline_em?` (saiu às ${fmtH(i.saiu_offline_em)})`:""} — perdeu a garantia (recebe só as entregas)</div>
                     : <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>✅ Cumpriu o turno (sem ficar mais de 10 min offline)</div>}
+                  {recusas[i.id] && <RecusasTurno lista={recusas[i.id]}/>}
                 </div>
                 <div style={{textAlign:"right"}}>
                   {fechado ? (<>
