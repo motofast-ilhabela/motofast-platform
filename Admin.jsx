@@ -3500,10 +3500,28 @@ const PISO_SEMANAL_PADRAO = 455; // R$65/dia — ajustável aqui se o valor comb
 // Tabelas: config_turnos (1 linha), turnos_livres_vagas (data+turno), turnos_livres_inscricoes.
 // O fechamento roda sozinho de madrugada (função fechar_turnos_livres, via pg_cron).
 // ============================================================
+// Progresso do motoboy no turno (08/12/2026): quanto ja fez de entregas ate agora, contra a meta (garantia).
+function ProgressoTurno({ fez, qtd, meta }) {
+  const bateu = meta > 0 && fez >= meta;
+  const fmt = (v) => Number(v).toFixed(2).replace(".", ",");
+  return (
+    <div style={{marginTop:4,maxWidth:340}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:3,flexWrap:"wrap"}}>
+        <span style={{color:bateu?"#34d399":"#fbbf24",fontSize:12,fontWeight:800}}>
+          {bateu ? "🏆 Meta batida" : "Fez"} R${fmt(fez)} de R${fmt(meta)}
+        </span>
+        <span style={{color:"#6b7280",fontSize:11}}>{qtd} entrega{qtd!==1?"s":""}{!bateu && meta>0 ? ` · faltam R$${fmt(Math.max(0, meta - fez))}` : ""}</span>
+      </div>
+      <Bar val={Math.min(fez, meta || fez)} max={meta || 1} cor={bateu?"#34d399":"#fbbf24"}/>
+    </div>
+  );
+}
+
 function TurnosLivres({ motoboys }) {
   const [cfg, setCfg] = useState(null);
   const [vagas, setVagas] = useState({});
   const [insc, setInsc] = useState([]);
+  const [prog, setProg] = useState({});
   const [carregando, setCarregando] = useState(true);
   const [addSel, setAddSel] = useState({});
   const [diasSel, setDiasSel] = useState([]);
@@ -3551,6 +3569,46 @@ function TurnosLivres({ motoboys }) {
     const { data: i } = await supabase.from("turnos_livres_inscricoes").select("*")
       .gte("data", dataLocalISO(ini)).order("data", { ascending: false });
     setInsc(i || []);
+    // Quanto cada motoboy ja fez no turno (08/12/2026) - MESMA conta do fechamento da madrugada
+    // (fechar_turnos_livres): soma taxa_motoboy dos pedidos entregues (ou cancelamento cobrado)
+    // cujo horario (entregue_em, senao cancelado_em, senao criado_em) cai dentro da janela do turno.
+    try {
+      const hm = (t) => String(t || "").slice(0, 5);
+      const janelaDe = (data, turno) => {
+        if (!c) return null;
+        const ini = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_inicio : c.noite_inicio)}:00-03:00`);
+        let fim = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_fim : c.noite_fim)}:00-03:00`);
+        if (isNaN(ini) || isNaN(fim)) return null;
+        if (fim <= ini) fim = new Date(fim.getTime() + 24 * 3600 * 1000);
+        return { ini, fim };
+      };
+      const agora = Date.now();
+      const abertas = (i || [])
+        .filter(x => !x.cancelado_em && !x.fechado_em)
+        .map(x => ({ x, j: janelaDe(x.data, x.turno) }))
+        .filter(o => o.j && agora >= o.j.ini.getTime());
+      if (abertas.length === 0) {
+        setProg({});
+      } else {
+        const ids = [...new Set(abertas.map(o => o.x.motoboy_id))];
+        const minIni = new Date(Math.min(...abertas.map(o => o.j.ini.getTime())) - 6 * 3600 * 1000).toISOString();
+        const { data: peds } = await supabase.from("pedidos")
+          .select("motoboy_id, taxa_motoboy, status, cancelamento_cobrado, entregue_em, cancelado_em, criado_em")
+          .in("motoboy_id", ids).gte("criado_em", minIni);
+        const mapa = {};
+        abertas.forEach(({ x, j }) => {
+          let fez = 0, qtd = 0;
+          (peds || []).forEach(p => {
+            if (p.motoboy_id !== x.motoboy_id) return;
+            if (!(p.status === "entregue" || p.cancelamento_cobrado === true)) return;
+            const ref = new Date(p.entregue_em || p.cancelado_em || p.criado_em);
+            if (ref >= j.ini && ref < j.fim) { fez += Number(p.taxa_motoboy) || 0; qtd += 1; }
+          });
+          mapa[x.id] = { fez: +fez.toFixed(2), qtd };
+        });
+        setProg(mapa);
+      }
+    } catch (e) { console.log("Nao consegui calcular o progresso dos turnos:", e); }
     setCarregando(false);
   }
   useEffect(() => { carregar(); const t = setInterval(carregar, 15000); return () => clearInterval(t); }, []);
@@ -3724,9 +3782,12 @@ function TurnosLivres({ motoboys }) {
                   <div style={{color:"#6b7280",fontSize:12}}>{reservas.length}/{n} reservada{reservas.length!==1?"s":""}</div>
                 </div>
                 {reservas.map(r => (
-                  <div key={r.id} style={{display:"flex",alignItems:"center",gap:8,marginTop:6,color:"#34d399",fontSize:13,fontWeight:600}}>
-                    🏍️ {nomeDe(r.motoboy_id)}
-                    <button onClick={() => removerReserva(r.id)} style={{background:"transparent",border:"1px solid #ef444466",color:"#f87171",borderRadius:6,fontSize:11,cursor:"pointer",padding:"2px 8px"}}>remover</button>
+                  <div key={r.id} style={{marginTop:6}}>
+                    <div style={{display:"flex",alignItems:"center",gap:8,color:"#34d399",fontSize:13,fontWeight:600}}>
+                      🏍️ {nomeDe(r.motoboy_id)}
+                      <button onClick={() => removerReserva(r.id)} style={{background:"transparent",border:"1px solid #ef444466",color:"#f87171",borderRadius:6,fontSize:11,cursor:"pointer",padding:"2px 8px"}}>remover</button>
+                    </div>
+                    {prog[r.id] && <ProgressoTurno fez={prog[r.id].fez} qtd={prog[r.id].qtd} meta={Number(r.piso ?? cfg.piso) || 0}/>}
                   </div>
                 ))}
                 <div style={{marginTop:6}}>
@@ -3779,7 +3840,10 @@ function TurnosLivres({ motoboys }) {
                     {completar > 0
                       ? <div style={{color:"#fbbf24",fontWeight:900,fontSize:16}}>Completar R${completar.toFixed(2).replace(".", ",")}</div>
                       : <div style={{color:"#34d399",fontWeight:800,fontSize:13}}>{i.perdeu_garantia ? "Nada a completar" : "Bateu a meta — nada a completar"}</div>}
-                  </>) : <div style={{color:"#6b7280",fontSize:12}}>Fecha de madrugada</div>}
+                  </>) : (<>
+                    {prog[i.id] && <ProgressoTurno fez={prog[i.id].fez} qtd={prog[i.id].qtd} meta={Number(i.piso ?? cfg.piso) || 0}/>}
+                    <div style={{color:"#6b7280",fontSize:12}}>Fecha de madrugada</div>
+                  </>)}
                 </div>
               </div>
               <div style={{display:"flex",gap:6,marginTop:8,flexWrap:"wrap"}}>
