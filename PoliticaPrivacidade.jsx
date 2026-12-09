@@ -2,6 +2,7 @@ import { useEffect } from "react"
 
 // ─── POLÍTICA DE PRIVACIDADE (página pública, sem login) ─────────────────────
 // Criada em 02/12/2026. Atualizada em 04/12/2026: localização do motoboy durante a entrega (app nativo 1.0.9).
+// Atualizada em 08/12/2026: o serviço de notificações (OneSignal) pode receber registros técnicos de erro/diagnóstico e estatísticas de abertura de notificações (app nativo 1.0.11).
 // Endereço: /privacidade. Precisa abrir sem login para qualquer pessoa (exigência da Google Play).
 // Se o sistema ou o app passar a coletar algo novo (dado, permissão, serviço de terceiros),
 // atualize os itens abaixo e a data de "Última atualização".
@@ -62,7 +63,7 @@ export default function PoliticaPrivacidade() {
   useTitulo("Política de Privacidade – MotoFast Entregas")
   return (
     <Pagina>
-      <Topo titulo="Política de Privacidade" sub="MotoFast Entregas · Última atualização: 04/12/2026" />
+      <Topo titulo="Política de Privacidade" sub="MotoFast Entregas · Última atualização: 08/12/2026" />
 
       <Secao n="1" titulo="Quem somos">
         <P>A MotoFast Entregas é uma plataforma que conecta lojistas e motoboys para entregas, nas cidades onde estiver disponível. Funciona pelo site e pelo aplicativo.</P>
@@ -78,7 +79,7 @@ export default function PoliticaPrivacidade() {
           <Li><Forte>Status do motoboy:</Forte> se ele está online ou offline.</Li>
           <Li><Forte>Estabelecimento, no cadastro:</Forte> nome, CNPJ, endereço, ponto de referência, bairro, telefone, horário de funcionamento, e nome, CPF, RG e telefone do dono e, se houver, do sócio.</Li>
           <Li><Forte>Pedidos:</Forte> nome, telefone e endereço do cliente final (e a localização desse endereço no mapa), observação do pedido, forma de pagamento, valores e taxas, e os horários de cada etapa da entrega.</Li>
-          <Li><Forte>Notificações:</Forte> o identificador do usuário e o código (token) do aparelho para enviar os alertas de chamadas e avisos.</Li>
+          <Li><Forte>Notificações:</Forte> o identificador do usuário e o código (token) do aparelho para enviar os alertas de chamadas e avisos. O serviço de notificações (OneSignal) também pode receber registros técnicos de erro e diagnóstico (modelo do aparelho, versão do Android e identificadores) e estatísticas de abertura e clique nas notificações, apenas para o funcionamento e a estabilidade das notificações.</Li>
         </Lista>
         <P>O aplicativo <Forte>não processa pagamentos e não guarda dados de cartão</Forte>. Não pede acesso à câmera, fotos, arquivos, contatos, telefone nem microfone, e não envia fotos ou documentos.</P>
         <P>A plataforma é destinada a maiores de 18 anos. Não coletamos dados de menores de idade de forma intencional.</P>
@@ -105,11 +106,11 @@ export default function PoliticaPrivacidade() {
         <P>Usamos provedores de tecnologia para o sistema funcionar:</P>
         <Lista>
           <Li><Forte>Supabase:</Forte> banco de dados e login.</Li>
-          <Li><Forte>OneSignal e Firebase Cloud Messaging (Google):</Forte> envio das notificações.</Li>
+          <Li><Forte>OneSignal e Firebase Cloud Messaging (Google):</Forte> envio das notificações e, no caso do OneSignal, registros técnicos de erro e estatísticas de abertura das notificações.</Li>
           <Li><Forte>Vercel:</Forte> servidor do sistema.</Li>
           <Li><Forte>Google:</Forte> cálculo da localização e da distância a partir de endereços, e o Gerenciador de Senhas, se você aceitar salvar a senha.</Li>
         </Lista>
-        <P>Esses provedores só tratam os dados para o funcionamento do serviço. <Forte>Não há anúncios, não vendemos dados pessoais</Forte> e o aplicativo não usa Analytics (estatísticas de uso) nem relatório de erros.</P>
+        <P>Esses provedores só tratam os dados para o funcionamento do serviço. <Forte>Não há anúncios e não vendemos dados pessoais.</Forte> O aplicativo não usa Analytics (estatísticas de uso) nem ferramenta de relatório de erros próprios. Os únicos registros técnicos de erro e diagnóstico, e as estatísticas de abertura e clique em notificações, são os do serviço de notificações (OneSignal), usados apenas para o funcionamento e a estabilidade das notificações.</P>
       </Secao>
 
       <Secao n="6" titulo="Armazenamento e segurança">
