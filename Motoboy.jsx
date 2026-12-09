@@ -341,10 +341,22 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
 // Regra (desde 02/12/2026): ficar ONLINE e disponível durante o turno; só perde a garantia se ficar
 // OFFLINE por mais de 10 minutos SEGUIDOS dentro do turno. Pausas curtas não contam; cada saída é contada separada.
 // ============================================================
+// Janela (inicio/fim) de um turno, igual a funcao turno_janela do banco (horario de Brasilia; se o fim e <= inicio, vira o dia seguinte).
+function janelaTurno(c, data, turno) {
+  if (!c) return null;
+  const hm = (t) => String(t || "").slice(0, 5);
+  const ini = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_inicio : c.noite_inicio)}:00-03:00`);
+  let fim = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_fim : c.noite_fim)}:00-03:00`);
+  if (isNaN(ini) || isNaN(fim)) return null;
+  if (fim <= ini) fim = new Date(fim.getTime() + 24 * 3600 * 1000);
+  return { ini, fim };
+}
+
 function TurnosMotoboy({ motoboyId }) {
   const [cfg, setCfg] = useState(null);
   const [resumo, setResumo] = useState([]);
   const [minhas, setMinhas] = useState([]);
+  const [prog, setProg] = useState({});
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
   const hoje = dataLocalISO();
@@ -363,6 +375,35 @@ function TurnosMotoboy({ motoboyId }) {
       const { data: m } = await supabase.from("turnos_livres_inscricoes").select("*")
         .eq("motoboy_id", motoboyId).gte("data", ini14).order("data", { ascending: false });
       setMinhas(m || []);
+      // Quanto ja fiz no turno (08/12/2026) - MESMA conta do fechamento da madrugada (fechar_turnos_livres):
+      // soma taxa_motoboy dos pedidos entregues (ou cancelamento cobrado) cujo horario
+      // (entregue_em, senao cancelado_em, senao criado_em) cai dentro da janela do turno.
+      try {
+        const agoraMs = Date.now();
+        const atuais = (m || [])
+          .filter(x => !x.cancelado_em && !x.fechado_em)
+          .map(x => ({ x, j: janelaTurno(c, x.data, x.turno) }))
+          .filter(o => o.j && agoraMs >= o.j.ini.getTime() && agoraMs < o.j.fim.getTime() + 36 * 3600 * 1000);
+        if (atuais.length === 0) {
+          setProg({});
+        } else {
+          const minIni = new Date(Math.min(...atuais.map(o => o.j.ini.getTime())) - 6 * 3600 * 1000).toISOString();
+          const { data: peds } = await supabase.from("pedidos")
+            .select("taxa_motoboy, status, cancelamento_cobrado, entregue_em, cancelado_em, criado_em")
+            .eq("motoboy_id", motoboyId).gte("criado_em", minIni);
+          const mapa = {};
+          atuais.forEach(({ x, j }) => {
+            let fez = 0, qtd = 0;
+            (peds || []).forEach(pd => {
+              if (!(pd.status === "entregue" || pd.cancelamento_cobrado === true)) return;
+              const ref = new Date(pd.entregue_em || pd.cancelado_em || pd.criado_em);
+              if (ref >= j.ini && ref < j.fim) { fez += Number(pd.taxa_motoboy) || 0; qtd += 1; }
+            });
+            mapa[x.id] = { fez: +fez.toFixed(2), qtd };
+          });
+          setProg(mapa);
+        }
+      } catch (e) { console.log("Nao consegui calcular o progresso do turno:", e); }
     }
     setCarregando(false);
   }
@@ -383,7 +424,7 @@ function TurnosMotoboy({ motoboyId }) {
 
   async function reservar(data, turno) {
     if (ocupado) return;
-    if (!window.confirm(`Reservar o turno ${turno === "almoco" ? "do almoço" : "da noite"} de ${diaFmt(data)}?\n\nVocê precisa ficar ONLINE e disponível durante o turno. Se ficar offline por mais de 10 minutos seguidos, perde a garantia de ${fmtR(cfg.piso)}.`)) return;
+    if (!window.confirm(`Reservar o turno ${turno === "almoco" ? "do almoço" : "da noite"} de ${diaFmt(data)}?\n\nVocê precisa ficar ONLINE e disponível durante o turno. Se ficar offline por mais de 10 minutos seguidos, perde a garantia de ${fmtR(cfg.piso)}.\n\nVocê se compromete a aceitar as corridas que tocarem. Recusas sem motivo podem fazer você perder a garantia ou a vaga.`)) return;
     setOcupado(true);
     const { error } = await supabase.from("turnos_livres_inscricoes").insert({ data, turno, motoboy_id: motoboyId });
     setOcupado(false);
@@ -404,7 +445,13 @@ function TurnosMotoboy({ motoboyId }) {
   if (!cfg) return <div style={{color:"#6b7280",padding:20}}>Turnos ainda não disponíveis.</div>;
 
   const agora = new Date();
-  const historicoTurnos = minhas.filter(m => !m.cancelado_em && (m.fechado_em || m.data < hoje));
+  // Turnos que ja comecaram e ainda nao foram fechados pelo sistema (acontecendo agora, ou que acabaram e aguardam o fechamento da madrugada).
+  const turnosAtuais = minhas.filter(m => {
+    if (m.cancelado_em || m.fechado_em) return false;
+    const j = janelaTurno(cfg, m.data, m.turno);
+    return !!j && agora >= j.ini && agora.getTime() < j.fim.getTime() + 36 * 3600 * 1000;
+  });
+  const historicoTurnos = minhas.filter(m => !m.cancelado_em && (m.fechado_em || (m.data < hoje && !turnosAtuais.some(t => t.id === m.id))));
 
   return (
     <div>
@@ -413,8 +460,51 @@ function TurnosMotoboy({ motoboyId }) {
         <div style={{color:"#6b7280",fontSize:13}}>Reserve um turno e ganhe no mínimo {fmtR(cfg.piso)} por turno.</div>
       </div>
 
+      {turnosAtuais.map(m => {
+        const j = janelaTurno(cfg, m.data, m.turno);
+        const acabou = !!j && agora >= j.fim;
+        const meta = Number(m.piso ?? cfg.piso) || 0;
+        const pr = prog[m.id];
+        const fez = pr ? pr.fez : 0;
+        const bateu = meta > 0 && fez >= meta;
+        const falta = Math.max(0, meta - fez);
+        const pct = meta > 0 ? Math.min(100, Math.round((fez / meta) * 100)) : 0;
+        return (
+          <div key={m.id} style={{background:"#0f172a",border:`1px solid ${acabou?"#fbbf24":"#34d399"}`,borderRadius:12,padding:"12px 14px",marginBottom:14}}>
+            <div style={{color:acabou?"#fbbf24":"#34d399",fontWeight:800,fontSize:14}}>
+              {acabou ? "🏁 Seu turno acabou" : "🟢 Você está dentro do seu turno"}
+            </div>
+            <div style={{color:"#9ca3af",fontSize:12,marginTop:2,textTransform:"capitalize"}}>{diaFmt(m.data)} · {rotulo(m.turno)}</div>
+            {!pr ? (
+              <div style={{color:"#6b7280",fontSize:12,marginTop:6}}>Calculando…</div>
+            ) : (
+              <>
+                <div style={{color:"#f9fafb",fontWeight:800,fontSize:15,marginTop:8}}>
+                  {acabou ? "Você fez" : "Você já fez"} {fmtR(fez)} <span style={{color:"#6b7280",fontWeight:600,fontSize:12}}>de {fmtR(meta)} · {pr.qtd} entrega{pr.qtd!==1?"s":""}</span>
+                </div>
+                <div style={{background:"#1f2937",borderRadius:4,height:6,marginTop:6}}>
+                  <div style={{background:bateu?"#34d399":"#fbbf24",borderRadius:4,height:6,width:`${pct}%`}}/>
+                </div>
+                {m.perdeu_garantia ? (
+                  <div style={{color:"#f87171",fontSize:12,marginTop:8,lineHeight:1.4}}>Você ficou mais de 10 minutos offline durante o turno — sem garantia neste turno (você recebe só as entregas que fez).</div>
+                ) : bateu ? (
+                  <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:8,lineHeight:1.4}}>🏆 Você bateu a meta! A MotoFast não precisa completar nada.</div>
+                ) : acabou ? (
+                  <div style={{color:"#fbbf24",fontSize:12,fontWeight:700,marginTop:8,lineHeight:1.4}}>A MotoFast vai completar {fmtR(falta)} para chegar na garantia. Valor previsto: o resultado final é confirmado de madrugada.</div>
+                ) : (
+                  <div style={{color:"#9ca3af",fontSize:12,marginTop:8,lineHeight:1.4}}>Faltam {fmtR(falta)} para a meta. Se terminar o turno abaixo dela, a MotoFast completa a diferença.</div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
+
       <div style={{background:"#0f172a",border:"1px solid #1f2937",borderRadius:10,padding:"10px 14px",marginBottom:14,color:"#d1d5db",fontSize:12,lineHeight:1.5}}>
         <b style={{color:"#fbbf24"}}>Como funciona:</b> depois de reservar, você pode sair do turno por conta própria só até {(() => { const t = Number(cfg.cancelar_ate_min ?? 150) || 0; const h = Math.floor(t/60), mi = t%60; return h > 0 ? (mi > 0 ? `${h}h${String(mi).padStart(2,"0")}` : `${h}h`) : `${mi} min`; })()} antes do início; depois disso, só pelo suporte. Você fica <b>online e disponível durante o turno</b>. Se as suas entregas somarem menos de {fmtR(cfg.piso)}, a MotoFast completa a diferença no pagamento. Se você ficar <b>offline por mais de 10 minutos seguidos</b>, perde a garantia e recebe só as entregas que fez. Pausas curtas (até 10 minutos) não contam, e cada uma é contada separada.
+        <div style={{marginTop:8}}>
+          Durante o turno, você se compromete a <b>aceitar as corridas que tocarem</b> para você. O turno com garantia tem prioridade: a corrida toca primeiro para quem está nele, e recusar sem motivo prejudica quem espera o pedido. Recusas sem motivo podem fazer você perder a garantia ou a vaga nos próximos turnos, a critério da MotoFast. Se houver um motivo real (moto com problema, risco, endereço que não dá para atender), avise o suporte pelo WhatsApp que a gente avalia.
+        </div>
       </div>
 
       {resumo.length === 0 && (
@@ -481,9 +571,14 @@ function TurnosMotoboy({ motoboyId }) {
                 {m.perdeu_garantia
                   ? <div style={{color:"#f87171",fontSize:12,marginTop:3}}>Você ficou mais de 10 minutos offline durante o turno — sem garantia neste turno.</div>
                   : m.fechado_em
-                    ? <div style={{color:"#34d399",fontSize:12,marginTop:3}}>
-                        ✅ Turno cumprido · entregas {fmtR(m.ganho_entregas)}{completar > 0 ? ` · a MotoFast completa ${fmtR(completar)}` : " · você bateu a meta"}
-                      </div>
+                    ? <>
+                        <div style={{color:"#34d399",fontSize:12,marginTop:3}}>
+                          ✅ Turno cumprido · entregas {fmtR(m.ganho_entregas)}{completar > 0 ? ` · a MotoFast completa ${fmtR(completar)}` : " · você bateu a meta"}
+                        </div>
+                        {completar > 0 && (m.pago
+                          ? <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>💰 MotoFast pagou {fmtR(completar)} referente a este turno{m.pago_em ? ` em ${new Date(m.pago_em).toLocaleDateString("pt-BR")}` : ""}</div>
+                          : <div style={{color:"#fbbf24",fontSize:12,marginTop:3}}>⏳ Aguardando pagamento da MotoFast</div>)}
+                      </>
                     : <div style={{color:"#6b7280",fontSize:12,marginTop:3}}>Calculando o resultado…</div>}
               </div>
             );
