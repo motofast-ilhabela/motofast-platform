@@ -3500,17 +3500,33 @@ const PISO_SEMANAL_PADRAO = 455; // R$65/dia — ajustável aqui se o valor comb
 // Tabelas: config_turnos (1 linha), turnos_livres_vagas (data+turno), turnos_livres_inscricoes.
 // O fechamento roda sozinho de madrugada (função fechar_turnos_livres, via pg_cron).
 // ============================================================
+// Janela (inicio/fim) de um turno, igual a funcao turno_janela do banco (horario de Brasilia; se o fim e <= inicio, vira o dia seguinte).
+function janelaTurno(c, data, turno) {
+  if (!c) return null;
+  const hm = (t) => String(t || "").slice(0, 5);
+  const ini = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_inicio : c.noite_inicio)}:00-03:00`);
+  let fim = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_fim : c.noite_fim)}:00-03:00`);
+  if (isNaN(ini) || isNaN(fim)) return null;
+  if (fim <= ini) fim = new Date(fim.getTime() + 24 * 3600 * 1000);
+  return { ini, fim };
+}
+
 // Progresso do motoboy no turno (08/12/2026): quanto ja fez de entregas ate agora, contra a meta (garantia).
-function ProgressoTurno({ fez, qtd, meta }) {
+function ProgressoTurno({ fez, qtd, meta, encerrado, perdeu }) {
   const bateu = meta > 0 && fez >= meta;
   const fmt = (v) => Number(v).toFixed(2).replace(".", ",");
+  const falta = Math.max(0, meta - fez);
+  const titulo = bateu ? "🏆 Meta batida" : encerrado ? "🏁 Turno encerrado · Fez" : "Fez";
+  let direita;
+  if (encerrado && !bateu) direita = perdeu ? "perdeu a garantia (recebe só as entregas)" : `a completar R$${fmt(falta)} (previsto)`;
+  else direita = !bateu && meta > 0 ? `faltam R$${fmt(falta)}` : "";
   return (
-    <div style={{marginTop:4,maxWidth:340}}>
+    <div style={{marginTop:4,maxWidth:380}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:3,flexWrap:"wrap"}}>
         <span style={{color:bateu?"#34d399":"#fbbf24",fontSize:12,fontWeight:800}}>
-          {bateu ? "🏆 Meta batida" : "Fez"} R${fmt(fez)} de R${fmt(meta)}
+          {titulo} R${fmt(fez)} de R${fmt(meta)}
         </span>
-        <span style={{color:"#6b7280",fontSize:11}}>{qtd} entrega{qtd!==1?"s":""}{!bateu && meta>0 ? ` · faltam R$${fmt(Math.max(0, meta - fez))}` : ""}</span>
+        <span style={{color:encerrado && !bateu ? "#fbbf24" : "#6b7280",fontSize:11,fontWeight:encerrado && !bateu ? 700 : 400}}>{qtd} entrega{qtd!==1?"s":""}{direita ? ` · ${direita}` : ""}</span>
       </div>
       <Bar val={Math.min(fez, meta || fez)} max={meta || 1} cor={bateu?"#34d399":"#fbbf24"}/>
     </div>
@@ -3589,15 +3605,7 @@ function TurnosLivres({ motoboys }) {
     // (fechar_turnos_livres): soma taxa_motoboy dos pedidos entregues (ou cancelamento cobrado)
     // cujo horario (entregue_em, senao cancelado_em, senao criado_em) cai dentro da janela do turno.
     try {
-      const hm = (t) => String(t || "").slice(0, 5);
-      const janelaDe = (data, turno) => {
-        if (!c) return null;
-        const ini = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_inicio : c.noite_inicio)}:00-03:00`);
-        let fim = new Date(`${data}T${hm(turno === "almoco" ? c.almoco_fim : c.noite_fim)}:00-03:00`);
-        if (isNaN(ini) || isNaN(fim)) return null;
-        if (fim <= ini) fim = new Date(fim.getTime() + 24 * 3600 * 1000);
-        return { ini, fim };
-      };
+      const janelaDe = (data, turno) => janelaTurno(c, data, turno);
       const agora = Date.now();
       const abertas = (i || [])
         .filter(x => !x.cancelado_em && !x.fechado_em)
@@ -3720,7 +3728,8 @@ function TurnosLivres({ motoboys }) {
     carregar();
   }
   async function marcarPago(i, pago) {
-    await supabase.from("turnos_livres_inscricoes").update({ pago }).eq("id", i.id);
+    // pago_em (08/12/2026): guarda o dia em que o pagamento foi marcado, para o motoboy ver "MotoFast pagou em dd/mm".
+    await supabase.from("turnos_livres_inscricoes").update({ pago, pago_em: pago ? new Date().toISOString() : null }).eq("id", i.id);
     carregar();
   }
 
@@ -3728,7 +3737,11 @@ function TurnosLivres({ motoboys }) {
   if (!cfg) return <div style={{color:"#f87171",padding:20}}>Não achei a configuração dos turnos. Rode o SQL dos turnos livres no Supabase.</div>;
 
   const ativas = insc.filter(i => !i.cancelado_em);
-  const passados = ativas.filter(i => i.data < hoje || i.fechado_em);
+  const passados = ativas.filter(i => {
+    if (i.data < hoje || i.fechado_em) return true;
+    const j = janelaTurno(cfg, i.data, i.turno);
+    return !!j && Date.now() >= j.fim.getTime(); // turno de hoje que ja terminou (resultado previsto ate o fechamento)
+  });
   const totalCompletar = +passados.filter(i => i.fechado_em && !i.pago).reduce((s, i) => s + (Number(i.valor_completar) || 0), 0).toFixed(2);
   const campo = { background:"#111827", border:"1px solid #374151", borderRadius:8, color:"#f9fafb", padding:"8px 10px", fontSize:13, width:"100%", boxSizing:"border-box" };
   const fmtH = (ts) => ts ? new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
@@ -3816,11 +3829,14 @@ function TurnosLivres({ motoboys }) {
             const n = vagas[key] || 0;
             const reservas = ativas.filter(i => i.data === data && i.turno === turno && !i.cancelado_em);
             const jaIds = new Set(reservas.map(r => r.motoboy_id));
+            const jan = janelaTurno(cfg, data, turno);
+            const encerrado = !!jan && Date.now() >= jan.fim.getTime();
             return (
               <div key={turno} style={{borderTop:"1px solid #1f2937",padding:"8px 0"}}>
                 <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                   <div style={{color:"#d1d5db",fontWeight:700,fontSize:13,minWidth:130}}>
                     {rotulo(turno)} <span style={{color:"#6b7280",fontWeight:600}}>{turno==="almoco"?`${cfg.almoco_inicio}–${cfg.almoco_fim}`:`${cfg.noite_inicio}–${cfg.noite_fim}`}</span>
+                    {encerrado && (reservas.length > 0 || n > 0) && <span style={{marginLeft:8,background:"#1f2937",border:"1px solid #fbbf2466",color:"#fbbf24",borderRadius:6,fontSize:11,fontWeight:800,padding:"2px 8px"}}>🏁 Turno encerrado</span>}
                   </div>
                   <select value={n} onChange={e => mudarVagas(data, turno, e.target.value)} style={{...campo,width:"auto"}}>
                     {[0,1,2,3,4,5].map(x => <option key={x} value={x}>{x===0?"Fechado":`${x} vaga${x>1?"s":""}`}</option>)}
@@ -3833,7 +3849,8 @@ function TurnosLivres({ motoboys }) {
                       🏍️ {nomeDe(r.motoboy_id)}
                       <button onClick={() => removerReserva(r.id)} style={{background:"transparent",border:"1px solid #ef444466",color:"#f87171",borderRadius:6,fontSize:11,cursor:"pointer",padding:"2px 8px"}}>remover</button>
                     </div>
-                    {prog[r.id] && <ProgressoTurno fez={prog[r.id].fez} qtd={prog[r.id].qtd} meta={Number(r.piso ?? cfg.piso) || 0}/>}
+                    {prog[r.id] && <ProgressoTurno fez={prog[r.id].fez} qtd={prog[r.id].qtd} meta={Number(r.piso ?? cfg.piso) || 0} encerrado={encerrado} perdeu={!!r.perdeu_garantia}/>}
+                    {!encerrado && r.perdeu_garantia && <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:4}}>⚠️ Ficou mais de 10 min offline — perdeu a garantia</div>}
                     {recusas[r.id] && <RecusasTurno lista={recusas[r.id]}/>}
                   </div>
                 ))}
@@ -3889,8 +3906,8 @@ function TurnosLivres({ motoboys }) {
                       ? <div style={{color:"#fbbf24",fontWeight:900,fontSize:16}}>Completar R${completar.toFixed(2).replace(".", ",")}</div>
                       : <div style={{color:"#34d399",fontWeight:800,fontSize:13}}>{i.perdeu_garantia ? "Nada a completar" : "Bateu a meta — nada a completar"}</div>}
                   </>) : (<>
-                    {prog[i.id] && <ProgressoTurno fez={prog[i.id].fez} qtd={prog[i.id].qtd} meta={Number(i.piso ?? cfg.piso) || 0}/>}
-                    <div style={{color:"#6b7280",fontSize:12}}>Fecha de madrugada</div>
+                    {prog[i.id] && <ProgressoTurno fez={prog[i.id].fez} qtd={prog[i.id].qtd} meta={Number(i.piso ?? cfg.piso) || 0} encerrado={true} perdeu={!!i.perdeu_garantia}/>}
+                    <div style={{color:"#6b7280",fontSize:12}}>Valor final confirmado no fechamento da madrugada</div>
                   </>)}
                 </div>
               </div>
@@ -3898,6 +3915,9 @@ function TurnosLivres({ motoboys }) {
                 {i.perdeu_garantia && <Btn small cor="cinza" onClick={() => restaurarGarantia(i)}>Restaurar garantia</Btn>}
                 {fechado && completar > 0 && (
                   <Btn small cor={i.pago?"cinza":"verde"} onClick={() => marcarPago(i, !i.pago)}>{i.pago ? "✅ Pago (desfazer)" : "Marcar como pago"}</Btn>
+                )}
+                {fechado && completar > 0 && i.pago && i.pago_em && (
+                  <span style={{color:"#6b7280",fontSize:12,alignSelf:"center"}}>pago em {new Date(i.pago_em).toLocaleDateString("pt-BR")}</span>
                 )}
               </div>
             </Card>
