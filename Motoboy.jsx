@@ -2158,10 +2158,38 @@ export default function AppMotoboy() {
   const corridaIdRef = useRef(null);
   useEffect(()=>{ corridaIdRef.current = corridaAtiva?.id || null; },[corridaAtiva?.id]);
 
+  // 09/12/2026: se um pedido que está na minha tela deixou de ser meu (voltou pra fila,
+  // foi reenviado pelo estabelecimento, outro motoboy aceitou ou entregou), tira da tela.
+  // Antes, a recarga acima só buscava pedidos com status aceito/saiu/cancelado; se o pedido
+  // mudasse para outro motoboy ou voltasse pra "aguardando", a busca vinha vazia e a tela
+  // ficava presa com um pedido que não era mais meu (e o botão cancelar dava erro).
+  const pedidosTelaIdsRef = useRef([]);
+  useEffect(()=>{ pedidosTelaIdsRef.current = (corridaAtiva?.pedidos || []).map(p => p.id); },[corridaAtiva]);
+
+  async function removerPedidosQueNaoSaoMeus() {
+    const ids = pedidosTelaIdsRef.current;
+    if (!ids.length || !motoboyId) return;
+    const { data, error } = await supabase.from("pedidos").select("id, motoboy_id, status").in("id", ids);
+    if (error || !data) return;
+    const aindaMeus = new Set(
+      data.filter(r => r.motoboy_id === motoboyId && r.status !== "aguardando").map(r => r.id)
+    );
+    const sairam = ids.filter(id => !aindaMeus.has(id));
+    if (sairam.length === 0) return;
+    setCorridaAtiva(prev => {
+      if (!prev) return prev;
+      const restantes = prev.pedidos.filter(p => !sairam.includes(p.id));
+      return restantes.length === 0 ? null : { ...prev, pedidos: restantes };
+    });
+  }
+
   useEffect(()=>{
     if (!motoboyId) return;
     const intervalo = setInterval(()=>{
-      if (corridaIdRef.current) recarregarCorrida(corridaIdRef.current);
+      if (corridaIdRef.current) {
+        recarregarCorrida(corridaIdRef.current);
+        removerPedidosQueNaoSaoMeus();
+      }
     }, 3000);
     return () => clearInterval(intervalo);
   },[motoboyId]);
