@@ -3851,6 +3851,14 @@ function TurnosLivres({ motoboys }) {
                     </div>
                     {prog[r.id] && <ProgressoTurno fez={prog[r.id].fez} qtd={prog[r.id].qtd} meta={Number(r.piso ?? cfg.piso) || 0} encerrado={encerrado} perdeu={!!r.perdeu_garantia}/>}
                     {!encerrado && r.perdeu_garantia && <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:4}}>⚠️ Ficou mais de 10 min offline — perdeu a garantia</div>}
+                    {/* 10/12/2026: aviso ao vivo. O banco só grava a perda quando o motoboy volta online (ou no fechamento da madrugada); aqui mostramos já quanto tempo ele está offline. */}
+                    {!encerrado && !r.perdeu_garantia && r.saiu_offline_em && (() => {
+                      const min = Math.floor((Date.now() - new Date(r.saiu_offline_em).getTime()) / 60000);
+                      if (isNaN(min) || min < 0) return null;
+                      return min > 10
+                        ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:4}}>⚠️ Offline há {min} min (saiu às {fmtH(r.saiu_offline_em)}) — passou de 10 min, perde a garantia deste turno</div>
+                        : <div style={{color:"#fbbf24",fontSize:12,fontWeight:700,marginTop:4}}>⏳ Offline há {min} min (saiu às {fmtH(r.saiu_offline_em)}) — a garantia cai se passar de 10 min seguidos</div>;
+                    })()}
                     {recusas[r.id] && <RecusasTurno lista={recusas[r.id]}/>}
                   </div>
                 ))}
@@ -3896,7 +3904,16 @@ function TurnosLivres({ motoboys }) {
                   <div style={{color:"#9ca3af",fontSize:12,textTransform:"capitalize"}}>{diaFmt(i.data)} · {rotulo(i.turno)}</div>
                   {i.perdeu_garantia
                     ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:3}}>⚠️ Ficou mais de 10 min offline{i.saiu_offline_em?` (saiu às ${fmtH(i.saiu_offline_em)})`:""} — perdeu a garantia (recebe só as entregas)</div>
-                    : <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>✅ Cumpriu o turno (sem ficar mais de 10 min offline)</div>}
+                    : (() => {
+                        // 10/12/2026: turno acabou mas o fechamento da madrugada ainda não rodou. Se ele estava offline
+                        // há mais de 10 min quando o turno acabou, o fechamento vai tirar a garantia; avisa já.
+                        const jan = janelaTurno(cfg, i.data, i.turno);
+                        const ini = i.saiu_offline_em ? Math.max(new Date(i.saiu_offline_em).getTime(), jan ? jan.ini.getTime() : 0) : null;
+                        const vaiPerder = !i.fechado_em && ini !== null && jan && (jan.fim.getTime() - ini) > 10 * 60000;
+                        return vaiPerder
+                          ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:3}}>⚠️ Estava offline (desde {fmtH(i.saiu_offline_em)}) quando o turno acabou, mais de 10 min — perde a garantia no fechamento da madrugada</div>
+                          : <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>✅ Cumpriu o turno (sem ficar mais de 10 min offline){!i.fechado_em ? " — confirmado no fechamento" : ""}</div>;
+                      })()}
                   {recusas[i.id] && <RecusasTurno lista={recusas[i.id]}/>}
                 </div>
                 <div style={{textAlign:"right"}}>
