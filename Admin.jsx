@@ -3608,7 +3608,7 @@ function TurnosLivres({ motoboys }) {
       const janelaDe = (data, turno) => janelaTurno(c, data, turno);
       const agora = Date.now();
       const abertas = (i || [])
-        .filter(x => !x.cancelado_em && !x.fechado_em)
+        .filter(x => !x.cancelado_em)   // 10/12/2026: inclui turnos ja fechados, para o historico mostrar quantas entregas cada um fez
         .map(x => ({ x, j: janelaDe(x.data, x.turno) }))
         .filter(o => o.j && agora >= o.j.ini.getTime());
       if (abertas.length === 0) {
@@ -3616,9 +3616,17 @@ function TurnosLivres({ motoboys }) {
       } else {
         const ids = [...new Set(abertas.map(o => o.x.motoboy_id))];
         const minIni = new Date(Math.min(...abertas.map(o => o.j.ini.getTime())) - 6 * 3600 * 1000).toISOString();
-        const { data: peds } = await supabase.from("pedidos")
-          .select("motoboy_id, taxa_motoboy, status, cancelamento_cobrado, entregue_em, cancelado_em, criado_em")
-          .in("motoboy_id", ids).gte("criado_em", minIni);
+        // o Supabase devolve no maximo 1.000 linhas por busca: pede pagina por pagina ate acabar
+        let peds = [];
+        for (let pg = 0; pg < 20; pg++) {
+          const { data: parte, error: erroPeds } = await supabase.from("pedidos")
+            .select("motoboy_id, taxa_motoboy, status, cancelamento_cobrado, entregue_em, cancelado_em, criado_em")
+            .in("motoboy_id", ids).gte("criado_em", minIni).order("criado_em", { ascending: true })
+            .range(pg * 1000, pg * 1000 + 999);
+          if (erroPeds || !parte) break;
+          peds = peds.concat(parte);
+          if (parte.length < 1000) break;
+        }
         const mapa = {};
         abertas.forEach(({ x, j }) => {
           let fez = 0, qtd = 0;
@@ -3892,6 +3900,27 @@ function TurnosLivres({ motoboys }) {
           <div style={{color:"#fbbf24",fontWeight:900,fontSize:26}}>R${totalCompletar.toFixed(2).replace(".", ",")}</div>
           <div style={{color:"#6b7280",fontSize:11,marginTop:2}}>Só soma turnos já fechados. O fechamento roda sozinho de madrugada, depois que o turno acaba.</div>
         </Card>
+        {(() => {
+          // 10/12/2026: resumo para estimativas (media de entregas e valor por entrega nos turnos listados abaixo)
+          const com = passados.filter(i => prog[i.id] && prog[i.id].qtd > 0);
+          if (com.length === 0) return null;
+          const totQtd = com.reduce((s, i) => s + prog[i.id].qtd, 0);
+          const totFez = com.reduce((s, i) => s + prog[i.id].fez, 0);
+          const mediaQtd = totQtd / com.length;
+          const porEntrega = totFez / totQtd;
+          const meta = Number(cfg.piso) || 0;
+          const paraMeta = porEntrega > 0 ? Math.ceil(meta / porEntrega) : 0;
+          const fm = (v) => v.toFixed(2).replace(".", ",");
+          return (
+            <Card style={{marginBottom:12,background:"#0f172a"}}>
+              <div style={{color:"#9ca3af",fontSize:12}}>Resumo dos {com.length} turno{com.length!==1?"s":""} abaixo (últimos 35 dias)</div>
+              <div style={{color:"#f9fafb",fontSize:14,fontWeight:700,marginTop:4}}>
+                {totQtd} entregas no total · média de {mediaQtd.toFixed(1).replace(".", ",")} por turno · R${fm(porEntrega)} por entrega em média
+              </div>
+              {paraMeta > 0 && <div style={{color:"#fbbf24",fontSize:12,marginTop:3}}>Com essa média, em torno de {paraMeta} entregas pagam a meta de R${fm(meta)}.</div>}
+            </Card>
+          );
+        })()}
         {passados.length === 0 && <div style={{color:"#6b7280",fontSize:13}}>Ainda não há turnos encerrados.</div>}
         {passados.map(i => {
           const fechado = !!i.fechado_em;
@@ -3914,11 +3943,13 @@ function TurnosLivres({ motoboys }) {
                           ? <div style={{color:"#f87171",fontSize:12,fontWeight:700,marginTop:3}}>⚠️ Estava offline (desde {fmtH(i.saiu_offline_em)}) quando o turno acabou, mais de 10 min — perde a garantia no fechamento da madrugada</div>
                           : <div style={{color:"#34d399",fontSize:12,fontWeight:700,marginTop:3}}>✅ Cumpriu o turno (sem ficar mais de 10 min offline){!i.fechado_em ? " — confirmado no fechamento" : ""}</div>;
                       })()}
-                  {recusas[i.id] && <RecusasTurno lista={recusas[i.id]}/>}
+                  {recusas[i.id]
+                    ? <RecusasTurno lista={recusas[i.id]}/>
+                    : <div style={{color:"#6b7280",fontSize:12,marginTop:3}}>Nenhuma recusa neste turno</div>}
                 </div>
                 <div style={{textAlign:"right"}}>
                   {fechado ? (<>
-                    <div style={{color:"#9ca3af",fontSize:12}}>Fez em entregas: <b style={{color:"#f9fafb"}}>R${(Number(i.ganho_entregas)||0).toFixed(2).replace(".", ",")}</b></div>
+                    <div style={{color:"#9ca3af",fontSize:12}}>Fez em entregas: <b style={{color:"#f9fafb"}}>R${(Number(i.ganho_entregas)||0).toFixed(2).replace(".", ",")}</b>{prog[i.id] ? <> · <b style={{color:"#f9fafb"}}>{prog[i.id].qtd} entrega{prog[i.id].qtd!==1?"s":""}</b></> : null}</div>
                     {completar > 0
                       ? <div style={{color:"#fbbf24",fontWeight:900,fontSize:16}}>Completar R${completar.toFixed(2).replace(".", ",")}</div>
                       : <div style={{color:"#34d399",fontWeight:800,fontSize:13}}>{i.perdeu_garantia ? "Nada a completar" : "Bateu a meta — nada a completar"}</div>}
