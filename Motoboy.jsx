@@ -352,6 +352,62 @@ function janelaTurno(c, data, turno) {
   return { ini, fim };
 }
 
+// 10/12/2026: aviso na tela inicial quando o motoboy tem turno com garantia em andamento e esta OFFLINE
+// (por exemplo, depois de cancelar uma corrida, que deixa o app offline sozinho). Mostra quanto tempo falta
+// para completar 10 minutos seguidos offline. A hora da saida vem do banco (saiu_offline_em, gravada pelo
+// gatilho turnos_livres_offline), entao vale tambem se ele fechar e abrir o app.
+function AvisoOfflineTurno({ motoboyId, online }) {
+  const [aviso, setAviso] = useState(null);
+  const [agora, setAgora] = useState(Date.now());
+
+  useEffect(() => {
+    if (!motoboyId || online) { setAviso(null); return; }
+    let vivo = true;
+    async function buscar() {
+      const { data: c } = await supabase.from("config_turnos").select("*").eq("id", 1).maybeSingle();
+      const { data: m } = await supabase.from("turnos_livres_inscricoes")
+        .select("data, turno, saiu_offline_em, piso")
+        .eq("motoboy_id", motoboyId).is("cancelado_em", null).is("fechado_em", null)
+        .eq("perdeu_garantia", false).not("saiu_offline_em", "is", null);
+      if (!vivo) return;
+      const t = Date.now();
+      const item = (m || []).map(r => ({ r, j: janelaTurno(c, r.data, r.turno) }))
+        .find(x => x.j && t >= x.j.ini.getTime() && t < x.j.fim.getTime());
+      setAviso(item ? { saiuEm: new Date(item.r.saiu_offline_em).getTime(), piso: Number(item.r.piso ?? c?.piso) || 0 } : null);
+    }
+    const primeiro = setTimeout(buscar, 1500); // o gatilho do banco grava a saida logo depois de ficar offline
+    const intervalo = setInterval(buscar, 15000);
+    return () => { vivo = false; clearTimeout(primeiro); clearInterval(intervalo); };
+  }, [motoboyId, online]);
+
+  useEffect(() => {
+    if (!aviso) return;
+    const t = setInterval(() => setAgora(Date.now()), 10000);
+    return () => clearInterval(t);
+  }, [aviso]);
+
+  if (online || !aviso) return null;
+  const min = Math.max(0, Math.floor((agora - aviso.saiuEm) / 60000));
+  const falta = 10 - min;
+  const passou = falta < 0 || (falta === 0 && agora - aviso.saiuEm >= 10 * 60000);
+  return (
+    <div style={{marginBottom:14,borderRadius:12,padding:"12px 14px",lineHeight:1.5,fontSize:13,
+      background: passou ? "#2a0f0f" : "#2a1f0a", border: `1px solid ${passou ? "#ef4444" : "#fbbf24"}`, color:"#f9fafb"}}>
+      {passou ? (
+        <>
+          <div style={{fontWeight:800,color:"#f87171"}}>⚠️ Você passou de 10 minutos offline</div>
+          <div>Neste turno você recebe só as entregas que fizer, sem a garantia. Fique online agora para pegar as corridas do resto do turno. Se foi um problema, avise o suporte.</div>
+        </>
+      ) : (
+        <>
+          <div style={{fontWeight:800,color:"#fbbf24"}}>⏳ Você está offline durante o seu turno com garantia</div>
+          <div>Volte a ficar <b>online</b> em até <b>{Math.max(1, falta)} min</b> para não perder a garantia{aviso.piso ? ` de R$${aviso.piso.toFixed(2).replace(".", ",")}` : ""}. Cancelar uma corrida deixa você offline automaticamente: toque em "Entrar" para voltar.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function TurnosMotoboy({ motoboyId }) {
   const [cfg, setCfg] = useState(null);
   const [resumo, setResumo] = useState([]);
@@ -424,7 +480,7 @@ function TurnosMotoboy({ motoboyId }) {
 
   async function reservar(data, turno) {
     if (ocupado) return;
-    if (!window.confirm(`Reservar o turno ${turno === "almoco" ? "do almoço" : "da noite"} de ${diaFmt(data)}?\n\nVocê precisa ficar ONLINE e disponível durante o turno. Se ficar offline por mais de 10 minutos seguidos, perde a garantia de ${fmtR(cfg.piso)}.\n\nVocê se compromete a aceitar as corridas que tocarem. Recusas sem motivo podem fazer você perder a garantia ou a vaga.`)) return;
+    if (!window.confirm(`Reservar o turno ${turno === "almoco" ? "do almoço" : "da noite"} de ${diaFmt(data)}?\n\nVocê precisa ficar ONLINE e disponível durante o turno. Se ficar offline por mais de 10 minutos seguidos, perde a garantia de ${fmtR(cfg.piso)}. Cancelar uma corrida deixa você offline automaticamente: volte a ficar online logo em seguida.\n\nVocê se compromete a aceitar as corridas que tocarem. Recusas sem motivo podem fazer você perder a garantia ou a vaga.`)) return;
     setOcupado(true);
     const { error } = await supabase.from("turnos_livres_inscricoes").insert({ data, turno, motoboy_id: motoboyId });
     setOcupado(false);
@@ -501,7 +557,7 @@ function TurnosMotoboy({ motoboyId }) {
       })}
 
       <div style={{background:"#0f172a",border:"1px solid #1f2937",borderRadius:10,padding:"10px 14px",marginBottom:14,color:"#d1d5db",fontSize:12,lineHeight:1.5}}>
-        <b style={{color:"#fbbf24"}}>Como funciona:</b> depois de reservar, você pode sair do turno por conta própria só até {(() => { const t = Number(cfg.cancelar_ate_min ?? 150) || 0; const h = Math.floor(t/60), mi = t%60; return h > 0 ? (mi > 0 ? `${h}h${String(mi).padStart(2,"0")}` : `${h}h`) : `${mi} min`; })()} antes do início; depois disso, só pelo suporte. Você fica <b>online e disponível durante o turno</b>. Se as suas entregas somarem menos de {fmtR(cfg.piso)}, a MotoFast completa a diferença no pagamento. Se você ficar <b>offline por mais de 10 minutos seguidos</b>, perde a garantia e recebe só as entregas que fez. Pausas curtas (até 10 minutos) não contam, e cada uma é contada separada.
+        <b style={{color:"#fbbf24"}}>Como funciona:</b> depois de reservar, você pode sair do turno por conta própria só até {(() => { const t = Number(cfg.cancelar_ate_min ?? 150) || 0; const h = Math.floor(t/60), mi = t%60; return h > 0 ? (mi > 0 ? `${h}h${String(mi).padStart(2,"0")}` : `${h}h`) : `${mi} min`; })()} antes do início; depois disso, só pelo suporte. Você fica <b>online e disponível durante o turno</b>. Se as suas entregas somarem menos de {fmtR(cfg.piso)}, a MotoFast completa a diferença no pagamento. Se você ficar <b>offline por mais de 10 minutos seguidos</b>, perde a garantia e recebe só as entregas que fez. Pausas curtas (até 10 minutos) não contam, e cada uma é contada separada. Atenção: <b>cancelar uma corrida deixa você offline automaticamente</b>, então toque em "Entrar" de novo logo em seguida.
         <div style={{marginTop:8}}>
           Durante o turno, você se compromete a <b>aceitar as corridas que tocarem</b> para você. O turno com garantia tem prioridade: a corrida toca primeiro para quem está nele, e recusar sem motivo prejudica quem espera o pedido. Recusas sem motivo podem fazer você perder a garantia ou a vaga nos próximos turnos, a critério da MotoFast. Se houver um motivo real (moto com problema, risco, endereço que não dá para atender), avise o suporte pelo WhatsApp que a gente avalia.
         </div>
@@ -2744,6 +2800,8 @@ export default function AppMotoboy() {
                 </div>
               )}
             </Card>
+
+            <AvisoOfflineTurno motoboyId={motoboyId} online={online}/>
 
             <div style={{display:"flex",gap:10,marginBottom:14}}>
               <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"14px 16px",flex:1,textAlign:"center"}}>
