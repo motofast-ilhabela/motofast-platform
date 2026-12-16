@@ -2042,8 +2042,10 @@ export default function AppMotoboy() {
             setAvisoCorridaCancelada({
               clienteNome: atualizado.cliente_nome,
               motivo: atualizado.motivo_cancelamento || "Cancelado pelo estabelecimento",
+              recebe: valorRecebidoNoCancelamento(atualizado),
             });
-            setTimeout(() => setAvisoCorridaCancelada(prev => prev ? null : prev), 8000);
+            setTimeout(() => setAvisoCorridaCancelada(prev => prev ? null : prev), valorRecebidoNoCancelamento(atualizado) > 0 ? 15000 : 8000);
+            adicionarCobradoAoHistorico(atualizado, null);
             // CORRIGIDO em 20/09/2026: antes, o número da aba e o item na
             // lista só apareciam DEPOIS de buscar o nome do estabelecimento
             // no banco — se essa busca falhasse por qualquer motivo (rede,
@@ -2152,6 +2154,73 @@ export default function AppMotoboy() {
     return ()=>clearTimeout(t);
   },[pedidoDisponivel]);
 
+  // 13/12/2026: quanto o motoboy recebe quando o estabelecimento cancela DEPOIS de ele ja ter saido com o pedido
+  // (cancelamento cobrado). Fora desse caso, o cancelamento nao paga nada.
+  function valorRecebidoNoCancelamento(p) {
+    if (!p || !p.cancelamento_cobrado) return 0;
+    return Number(p.ganho_cancelamento_motoboy) || Number(p.taxa_motoboy) || 0;
+  }
+  // Cancelamento cobrado conta como entrega (igual ao historico carregado no login): entra no historico na hora.
+  function adicionarCobradoAoHistorico(p, nomeLoja) {
+    if (!p || !p.cancelamento_cobrado) return;
+    const d = new Date(p.criado_em);
+    const item = {
+      id: p.id,
+      clienteNome: p.cliente_nome,
+      empresaNome: nomeLoja || p.empresarios?.nome || "Estabelecimento",
+      bairro: p.bairro,
+      pagamento: p.forma_pagamento,
+      taxa: p.taxa_motoboy || p.taxa,
+      status: "Entregue",
+      cancelamentoCobrado: true, cancelamentoTipo: p.cancelamento_tipo || null,
+      valorPedido: p.valor_pedido,
+      data: d.toLocaleDateString("pt-BR"),
+      dataISO: dataLocalISO(d),
+      hora: d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}),
+      semana: segundaFeiraDaSemana(d), mes: d.getMonth()+1,
+      repasePago: p.repasse_pago || false,
+      taxaChamado: Number(p.taxa_chamado) || 0,
+      taxaRetorno: Number(p.taxa_retorno) || 0,
+      taxaDeslocamento: Number(p.taxa_deslocamento) || 0,
+      horaAceite: horaCurta(p.aceito_em),
+      adicionadoCorrida: !!(p.aceito_em && new Date(p.aceito_em) < new Date(p.criado_em)),
+      horaEntrega: horaCurta(p.entregue_em),
+      ...temposDoPedido(p),
+      minutosEntrega: null,
+    };
+    setHistorico(prev => prev.some(h => h.id === p.id) ? prev : [item, ...prev]);
+  }
+  // Aviso (alarme + faixa) de pedido cancelado detectado pela recarga de 3 em 3 segundos. Antes, se a mensagem
+  // em tempo real nao chegasse (app em segundo plano, conexao caindo), o pedido sumia da tela sem nenhum aviso.
+  // Usa a mesma protecao contra aviso duplicado da mensagem em tempo real (avisadosCancelamentoRef).
+  function avisarCancelamentoDetectado(p) {
+    if (!p || avisadosCancelamentoRef.current.has(p.id)) return;
+    avisadosCancelamentoRef.current.add(p.id);
+    const recebe = valorRecebidoNoCancelamento(p);
+    tocarAlarmeCancelamento();
+    setAvisoCorridaCancelada({
+      clienteNome: p.cliente_nome,
+      motivo: p.motivo_cancelamento || "Cancelado pelo estabelecimento",
+      recebe,
+    });
+    setTimeout(() => setAvisoCorridaCancelada(prev => prev ? null : prev), recebe > 0 ? 15000 : 8000);
+    const agora = new Date();
+    setCanceladosMes(prev => prev.some(c => c.id === p.id) ? prev : [{
+      id: p.id,
+      clienteNome: p.cliente_nome,
+      endereco: `${p.rua}, ${p.numero} — ${p.bairro}`,
+      estabelecimentoNome: p.empresarios?.nome || "Estabelecimento",
+      motivo: p.motivo_cancelamento || "Não informado",
+      canceladoPorMotoboy: p.cancelado_por_motoboy || false,
+      canceladoEm: agora.toISOString(),
+      diaChave: dataLocalISO(agora),
+      diaLabel: agora.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }),
+      horario: agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+    }, ...prev]);
+    setNaoVistosCancelados(prev => prev + 1);
+    adicionarCobradoAoHistorico(p, p.empresarios?.nome);
+  }
+
   async function recarregarCorrida(corridaId) {
     if (!corridaId || !motoboyId) return;
     const { data, error } = await supabase
@@ -2162,6 +2231,9 @@ export default function AppMotoboy() {
       .order("criado_em", { ascending: true });
 
     if (error || !data || data.length === 0) return;
+
+    // 13/12/2026: pedido que estava na minha tela e foi cancelado: avisa (alarme + faixa), mesmo que a mensagem em tempo real tenha se perdido.
+    data.filter(p => p.status === "cancelado" && pedidosTelaIdsRef.current.includes(p.id)).forEach(avisarCancelamentoDetectado);
 
     const todosCancelados = data.every(p => p.status === "cancelado");
     if (todosCancelados) {
@@ -2213,6 +2285,44 @@ export default function AppMotoboy() {
 
   const corridaIdRef = useRef(null);
   useEffect(()=>{ corridaIdRef.current = corridaAtiva?.id || null; },[corridaAtiva?.id]);
+
+  // 16/12/2026: o botão Online/Offline do app mostrava "Online" mesmo quando o banco já tinha
+  // colocado o motoboy offline (rotina da madrugada, turno livre que fechou, Admin, outro
+  // aparelho). O app só lia o status UMA vez ao abrir, então o motoboy achava que estava
+  // online e não tocava corrida. Agora o app confere o status no banco a cada 10 segundos,
+  // quando volta pra frente (visibilitychange/focus) e quando a internet volta, e corrige a tela.
+  // Trava de 8 s depois de qualquer troca na tela, pra não desfazer o toque do próprio motoboy
+  // enquanto a gravação ainda está indo pro banco.
+  const ultimaTrocaOnlineRef = useRef(0);
+  useEffect(()=>{ ultimaTrocaOnlineRef.current = Date.now(); },[online]);
+  useEffect(()=>{
+    if (!motoboyId) return;
+    let ativo = true;
+    async function conferirOnlineNoBanco() {
+      if (Date.now() - ultimaTrocaOnlineRef.current < 8000) return;
+      try {
+        const { data, error } = await supabase.from("motoboys")
+          .select("online, bloqueado, banido").eq("id", motoboyId).maybeSingle();
+        if (!ativo || error || !data) return;
+        if (Date.now() - ultimaTrocaOnlineRef.current < 8000) return;
+        const valorBanco = (data.bloqueado || data.banido) ? false : !!data.online;
+        setOnline(atual => (atual === valorBanco ? atual : valorBanco));
+      } catch (e) { console.log("Conferência de status online:", e); }
+    }
+    conferirOnlineNoBanco();
+    const timer = setInterval(conferirOnlineNoBanco, 10000);
+    const aoVoltar = () => { if (document.visibilityState === "visible") conferirOnlineNoBanco(); };
+    document.addEventListener("visibilitychange", aoVoltar);
+    window.addEventListener("focus", conferirOnlineNoBanco);
+    window.addEventListener("online", conferirOnlineNoBanco);
+    return () => {
+      ativo = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", aoVoltar);
+      window.removeEventListener("focus", conferirOnlineNoBanco);
+      window.removeEventListener("online", conferirOnlineNoBanco);
+    };
+  },[motoboyId]);
 
   // 09/12/2026: se um pedido que está na minha tela deixou de ser meu (voltou pra fila,
   // foi reenviado pelo estabelecimento, outro motoboy aceitou ou entregou), tira da tela.
@@ -2972,6 +3082,9 @@ export default function AppMotoboy() {
           <div style={{color:"#f87171",fontWeight:900,fontSize:16}}>Entrega cancelada — não precisa mais ir</div>
           <div style={{color:"#f9fafb",fontSize:14,marginTop:4,fontWeight:700}}>{avisoCorridaCancelada.clienteNome}</div>
           <div style={{color:"#9ca3af",fontSize:12,marginTop:2}}>{avisoCorridaCancelada.motivo}</div>
+          {avisoCorridaCancelada.recebe > 0 && (
+            <div style={{color:"#34d399",fontSize:14,fontWeight:800,marginTop:6}}>💰 Você recebe R${Number(avisoCorridaCancelada.recebe).toFixed(2).replace(".",",")} por essa corrida</div>
+          )}
           <button onClick={pararAlarmeCancelamento} style={{marginTop:10,padding:"7px 16px",borderRadius:8,background:"#1f2937",border:"1px solid #374151",color:"#9ca3af",fontWeight:700,fontSize:12,cursor:"pointer"}}>
             🔇 Já vi, parar o som
           </button>
