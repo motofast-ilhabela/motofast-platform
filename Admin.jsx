@@ -309,52 +309,6 @@ function ConfigTaxasCard() {
 function SectionTitle({ children }) { return <div style={{color:"#9ca3af",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>{children}</div>; }
 
 // ─── DASHBOARD ────────────────────────────────────────────────────────────────
-// ─── ALERTA DE ENTREGA MARCADA RAPIDO DEMAIS (15/12/2026) ───────────────────────────────
-// Caso real: um motoboy marcou "saiu" e "entregue" com 4 segundos de diferenca sem ter entregue.
-// Entregas marcadas como entregues em menos de LIMITE_ENTREGA_RAPIDA_SEG segundos depois de "saiu"
-// aparecem em vermelho no Dashboard e no Historico (ultimos 7 dias). So avisa, nao muda nada no pedido.
-// "Ja conferi" esconde o aviso neste navegador (nao altera o pedido nem o banco).
-const LIMITE_ENTREGA_RAPIDA_SEG = 60;
-function AlertaEntregasRapidas({ historico, motoboys, empresarios }) {
-  const [conferidos, setConferidos] = useState(() => {
-    try { return JSON.parse(localStorage.getItem("motofast_entregas_rapidas_conferidas") || "[]"); } catch (e) { return []; }
-  });
-  const lim = new Date(); lim.setDate(lim.getDate() - 7);
-  const limISO = dataLocalISO(lim);
-  const suspeitas = (historico || []).filter(e =>
-    e.status === "Entregue" && !e.cancelamentoCobrado &&
-    e.segundosAteCliente != null && e.segundosAteCliente >= 0 && e.segundosAteCliente < LIMITE_ENTREGA_RAPIDA_SEG &&
-    e.data >= limISO && !conferidos.includes(e.id)
-  );
-  if (suspeitas.length === 0) return null;
-  function conferir(id) {
-    const novo = [...conferidos, id];
-    setConferidos(novo);
-    try { localStorage.setItem("motofast_entregas_rapidas_conferidas", JSON.stringify(novo.slice(-300))); } catch (e) {}
-  }
-  const fmtSeg = (sg) => sg < 60 ? `${sg} s` : `${Math.floor(sg / 60)} min ${sg % 60} s`;
-  return (
-    <Card style={{marginBottom:14,border:"1px solid #ef4444",background:"#2a0f0f"}}>
-      <div style={{color:"#f87171",fontWeight:800,fontSize:15}}>⚠️ {suspeitas.length} entrega{suspeitas.length!==1?"s":""} marcada{suspeitas.length!==1?"s":""} como entregue em menos de {LIMITE_ENTREGA_RAPIDA_SEG} segundos depois de sair</div>
-      <div style={{color:"#fca5a5",fontSize:12,marginTop:2}}>Confira com o motoboy e com o estabelecimento (últimos 7 dias). Isso só avisa, não muda o pedido.</div>
-      {suspeitas.slice(0, 8).map(e => {
-        const mb = motoboys.find(m => m.id === e.motoboyId);
-        const emp = empresarios.find(x => x.id === e.empresarioId);
-        return (
-          <div key={e.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:8,paddingTop:8,borderTop:"1px solid #7f1d1d"}}>
-            <div style={{color:"#f9fafb",fontSize:13}}>
-              <b>{(mb?.nomeCompleto || "Motoboy").trim()}</b> · {emp?.nome || "Estabelecimento"} · {e.clienteNome}
-              <div style={{color:"#fca5a5",fontSize:12}}>{e.data.split("-").reverse().join("/")} · saiu {e.horaSaida || "—"} · entregue {e.horaEntrega || "—"} · <b>{fmtSeg(e.segundosAteCliente)}</b> depois de sair · R${e.taxaMotoboy} do motoboy</div>
-            </div>
-            <button onClick={() => conferir(e.id)} style={{padding:"4px 10px",borderRadius:8,border:"1px solid #7f1d1d",background:"transparent",color:"#fca5a5",fontSize:11,fontWeight:700,cursor:"pointer"}}>Já conferi</button>
-          </div>
-        );
-      })}
-      {suspeitas.length > 8 && <div style={{color:"#fca5a5",fontSize:11,marginTop:6}}>e mais {suspeitas.length - 8}...</div>}
-    </Card>
-  );
-}
-
 function Dashboard({ historico, motoboys, empresarios }) {
   const ent = historico.filter(e=>e.status==="Entregue");
   const agora = new Date();
@@ -2913,12 +2867,11 @@ function Historico({ historico, motoboys, empresarios }) {
                 const emp = empresarios.find(x=>x.id===e.empresarioId);
                 const pg  = PG[e.pagamento] || {icon:"•",cor:"#9ca3af"};
                 const entregue = e.status==="Entregue";
-                const rapida = entregue && !e.cancelamentoCobrado && e.segundosAteCliente != null && e.segundosAteCliente >= 0 && e.segundosAteCliente < LIMITE_ENTREGA_RAPIDA_SEG;
                 return (
-                  <tr key={e.id} style={{borderBottom:"1px solid #1a2035",background:rapida?"#2a0f0f":"transparent"}} onMouseOver={ev=>ev.currentTarget.style.background=rapida?"#3a1414":"#0f172a"} onMouseOut={ev=>ev.currentTarget.style.background=rapida?"#2a0f0f":"transparent"}>
+                  <tr key={e.id} style={{borderBottom:"1px solid #1a2035",background:"transparent"}} onMouseOver={ev=>ev.currentTarget.style.background="#0f172a"} onMouseOut={ev=>ev.currentTarget.style.background="transparent"}>
                     <td style={{padding:"7px 7px",color:"#9ca3af",whiteSpace:"nowrap"}}>{e.data.split("-").reverse().join("/")}</td>
                     <td style={{padding:"7px 7px",color:"#fbbf24",fontWeight:700,whiteSpace:"nowrap"}}>🏍️ {e.horaSaida||"—"}</td>
-                    <td style={{padding:"7px 7px",color:"#34d399",fontWeight:700,whiteSpace:"nowrap"}}>✅ {e.horaEntrega||"—"}{rapida && <div style={{color:"#f87171",fontSize:10,fontWeight:800}} title="Marcada como entregue poucos segundos depois de sair: confira com o motoboy">⚠️ {e.segundosAteCliente} s após sair</div>}</td>
+                    <td style={{padding:"7px 7px",color:"#34d399",fontWeight:700,whiteSpace:"nowrap"}}>✅ {e.horaEntrega||"—"}</td>
                     <td style={{padding:"7px 7px",color:"#f9fafb",fontWeight:600}}>{e.clienteNome}</td>
                     <td style={{padding:"7px 7px",color:"#34d399"}}>{e.bairro}</td>
                     <td style={{padding:"7px 7px",color:"#a78bfa"}} title={e.metodoCalculoKm||"Sem registro do método de cálculo"}>{e.distanciaKm?`${e.distanciaKm}km`:"—"}</td>
@@ -4560,9 +4513,6 @@ export default function App() {
               p.chegou_loja_em),
             minutosNaLoja: minutosEntreAdm(p.chegou_loja_em && new Date(p.chegou_loja_em) < new Date(p.criado_em) ? p.criado_em : p.chegou_loja_em, p.saiu_estabelecimento_em),
             minutosAteCliente: minutosEntreAdm(p.saiu_estabelecimento_em, p.entregue_em),
-            // 15/12/2026: segundos entre "saiu" e "entregue" (so entrega de verdade, nao cancelamento cobrado). Usado no alerta de entrega marcada rapido demais.
-            segundosAteCliente: (p.status === "entregue" && p.saiu_estabelecimento_em && p.entregue_em)
-              ? Math.round((new Date(p.entregue_em).getTime() - new Date(p.saiu_estabelecimento_em).getTime()) / 1000) : null,
             minutosEspera: minutosEntreAdm(p.criado_em, p.aceito_em),
             mes,
             ano,
@@ -4953,14 +4903,14 @@ export default function App() {
           </div>
         )}
 
-        {aba==="dashboard" && <><AlertaEntregasRapidas historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/><ConfigTaxasCard/><Dashboard historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/></>}
+        {aba==="dashboard" && <><ConfigTaxasCard/><Dashboard historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/></>}
         {aba==="corridas"         && <CorridasAtivas corridasAtivas={corridasAtivas} onRecarregar={carregarTudo} motoboys={motoboysReais}/>}
         {aba==="repasse"          && <Repasse historico={historico} setHistorico={setHistorico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
         {aba==="motoboys"         && <Motoboys motoboys={motoboys} setMotoboys={setMotoboys} historico={historico} focoBanidos={focoBanidosMb}/>}
         {aba==="turnoslivres"     && <TurnosLivres motoboys={motoboysReais}/>}
         {aba==="estabelecimentos" && <Estabelecimentos empresarios={empresarios} setEmpresarios={setEmpresarios} historico={historico} motoboys={motoboysReais} onRecarregar={carregarTudo} focoBloqueados={focoBloqueadosEstab}/>}
         {aba==="clientes"         && <Clientes clientes={clientes} setClientes={setClientes} historico={historico} empresarios={empresariosReais}/>}
-        {aba==="historico"        && <><AlertaEntregasRapidas historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/><Historico historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/></>}
+        {aba==="historico"        && <Historico historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
         {aba==="avaliacoes"        && <Avaliacoes avaliacoes={avaliacoes} motoboys={motoboysReais}/>}
       </div>
     </div>
