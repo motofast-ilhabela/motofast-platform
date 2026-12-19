@@ -1,6 +1,18 @@
 import { useState } from "react";
 import { supabase } from "./supabaseClient.js";
 
+// 19/12/2026: o link do e-mail "Esqueci minha senha" caía na tela de login em vez da tela de
+// nova senha. No app nativo (Capacitor) o endereço do app é https://localhost (Android) ou
+// capacitor://localhost (iPhone) — o Supabase não aceita esse endereço como destino do link e
+// manda a pessoa pra página inicial. Agora o link sempre aponta pro endereço público do site
+// (no app nativo) e continua usando o endereço atual no navegador do site.
+const URL_SITE_PRODUCAO = "https://motofast-platform.vercel.app";
+function urlRedefinirSenha() {
+  const o = window.location.origin;
+  const ehApp = !/^https?:/i.test(o) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(o);
+  return (ehApp ? URL_SITE_PRODUCAO : o) + "/redefinir-senha";
+}
+
 const SUPORTE_TEL = "5512991213656";
 const SUPORTE_HORARIO = "Seg-Sex 9h-22h • Sáb 9h-19h • Dom/feriados: fechado";
 
@@ -787,7 +799,7 @@ function TelaLogin({ tipo, onCadastrar, onEntrar }) {
       <Inp label="Senha" value={senha} onChange={setSenha} placeholder="Sua senha" type="password"/>
 
       <div style={{textAlign:"right",marginBottom:14}}>
-        <span style={{color:"#60a5fa",fontSize:12,cursor:"pointer"}} onClick={async()=>{const em=window.prompt("Digite o e-mail cadastrado nessa conta:");if(!em)return;const{error}=await supabase.auth.resetPasswordForEmail(em,{redirectTo:window.location.origin+"/redefinir-senha"});alert(error?"Erro: "+error.message:"Se esse e-mail estiver cadastrado, você vai receber um link por e-mail pra trocar a senha. Confira o spam também.")}}>Esqueci minha senha</span>
+        <span style={{color:"#60a5fa",fontSize:12,cursor:"pointer"}} onClick={async()=>{const em=window.prompt("Digite o e-mail cadastrado nessa conta:");if(!em)return;const{error}=await supabase.auth.resetPasswordForEmail(em,{redirectTo:urlRedefinirSenha()});alert(error?"Erro: "+error.message:"Se esse e-mail estiver cadastrado, você vai receber um link por e-mail pra trocar a senha. Confira o spam também.")}}>Esqueci minha senha</span>
       </div>
 
       <Btn onClick={entrar} full loading={loading}>Entrar</Btn>
