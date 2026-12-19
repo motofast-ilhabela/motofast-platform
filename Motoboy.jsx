@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient.js";
+import ExcluirConta from "./ExcluirConta.jsx";
 
 // Adicionado em 24/09/2026 a pedido do Alessandro: detecta sozinho se está
 // no verão (alta temporada em Ilhabela), sem precisar lembrar de avisar
@@ -3052,6 +3053,9 @@ export default function AppMotoboy() {
         {aba==="turnos" && <TurnosMotoboy motoboyId={motoboyId}/>}
         {aba==="ganhos" && <Ganhos historico={historico} motoboyId={motoboyId} todosHistorico={historico} rankingGeral={rankingGeral} motoboy={motoboy}/>}
       </div>
+
+      {/* 19/12/2026: botão "Excluir minha conta" (exigência da Google Play). Pedido vai pra aba Exclusões do Admin. */}
+      <ExcluirConta tipo="motoboy" perfilId={motoboyId}/>
 
 
       {pedidoCancelado && (

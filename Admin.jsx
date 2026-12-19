@@ -3548,6 +3548,104 @@ function RecusasTurno({ lista }) {
   );
 }
 
+// ─── EXCLUSÕES DE CONTA (19/12/2026) ───────────────────────────────────────────
+// Pedidos de "Excluir minha conta" feitos pelo motoboy/empresário no app (tabela solicitacoes_exclusao).
+// "Concluir exclusão" chama api/excluir-conta.js, que RECUSA se houver corrida/pedido em andamento,
+// anonimiza os dados pessoais, bloqueia o login e NUNCA mexe em pedidos, valores ou fechamentos.
+function Exclusoes({ motoboys, empresarios, onMudou }) {
+  const [lista, setLista] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [trabalhando, setTrabalhando] = useState(null);
+  const [msg, setMsg] = useState(null);
+
+  async function carregar() {
+    setCarregando(true);
+    const { data, error } = await supabase.from("solicitacoes_exclusao")
+      .select("*").order("solicitado_em", { ascending: false }).limit(200);
+    if (error) setMsg({ ok:false, texto:"Erro ao carregar os pedidos: " + error.message });
+    setLista(data || []);
+    setCarregando(false);
+    if (onMudou) onMudou();
+  }
+  useEffect(() => { carregar(); }, []);
+
+  async function concluir(sol, nome) {
+    if (!window.confirm(`Concluir a exclusão da conta de ${nome}?\n\nOs dados pessoais serão apagados e a pessoa não vai mais conseguir entrar. Isso não pode ser desfeito.`)) return;
+    setTrabalhando(sol.id);
+    setMsg(null);
+    try {
+      const resp = await fetch("/api/excluir-conta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + (await tokenDoAdmin()) },
+        body: JSON.stringify({ solicitacaoId: sol.id }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.success) {
+        setMsg({ ok:true, texto:`✅ Exclusão concluída (${nome}). ` + (data.etapas || []).join(" · ") + ((data.avisos || []).length ? "  ⚠️ AVISOS: " + data.avisos.join(" · ") : "") });
+      } else {
+        setMsg({ ok:false, texto:`❌ Não foi concluída (${nome}): ` + (data.error || "erro desconhecido") });
+      }
+    } catch (e) {
+      setMsg({ ok:false, texto:"❌ Erro de conexão: " + e.message });
+    }
+    setTrabalhando(null);
+    carregar();
+  }
+
+  const pendentes = lista.filter(x => x.status === "pendente");
+  const feitas = lista.filter(x => x.status !== "pendente");
+
+  function nomeDe(sol) {
+    if (sol.tipo === "motoboy") {
+      const m = motoboys.find(x => x.id === sol.perfil_id);
+      return (m?.nomeCompleto || "Motoboy").trim();
+    }
+    const e = empresarios.find(x => x.id === sol.perfil_id);
+    return (e?.nome || "Estabelecimento").trim();
+  }
+  const fmt = (d) => d ? new Date(d).toLocaleString("pt-BR", { timeZone:"America/Sao_Paulo" }) : "—";
+
+  function Linha({ sol }) {
+    const nome = nomeDe(sol);
+    const pend = sol.status === "pendente";
+    return (
+      <Card style={{marginBottom:10}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
+          <div>
+            <div style={{color:"#f9fafb",fontWeight:800,fontSize:15}}>{sol.tipo === "motoboy" ? "🏍️" : "🏪"} {nome}</div>
+            <div style={{color:"#9ca3af",fontSize:12,marginTop:2}}>E-mail: {sol.email || "—"} · Pedido em {fmt(sol.solicitado_em)} · origem: {sol.origem || "—"}</div>
+            {sol.motivo && <div style={{color:"#d1d5db",fontSize:12,marginTop:4}}>Motivo: {sol.motivo}</div>}
+            {!pend && <div style={{color:"#34d399",fontSize:12,marginTop:4}}>Concluída em {fmt(sol.concluido_em)}</div>}
+          </div>
+          {pend && (
+            <button onClick={() => concluir(sol, nome)} disabled={trabalhando === sol.id}
+              style={{padding:"9px 16px",borderRadius:10,border:"none",background:"#dc2626",color:"#fff",fontWeight:800,fontSize:13,cursor:trabalhando===sol.id?"wait":"pointer",opacity:trabalhando===sol.id?0.6:1}}>
+              {trabalhando === sol.id ? "Concluindo..." : "🗑️ Concluir exclusão"}
+            </button>
+          )}
+        </div>
+      </Card>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{color:"#9ca3af",fontSize:12,marginBottom:12,lineHeight:1.6}}>
+        Pedidos de exclusão de conta feitos pelo botão "Excluir minha conta" do app. Prazo prometido: até 15 dias.
+        Se a pessoa ainda tiver corrida ou pedido em andamento, o sistema recusa e você tenta de novo depois.
+      </div>
+      {msg && <div style={{background:msg.ok?"#0d3d2e":"#3d1010",border:`1px solid ${msg.ok?"#34d399":"#ef4444"}`,borderRadius:10,padding:"10px 14px",marginBottom:12,color:msg.ok?"#34d399":"#f87171",fontSize:13}}>{msg.texto}</div>}
+      {carregando && <div style={{color:"#6b7280",fontSize:13}}>Carregando...</div>}
+      {!carregando && pendentes.length === 0 && <div style={{color:"#6b7280",fontSize:13,marginBottom:12}}>Nenhum pedido pendente.</div>}
+      {pendentes.map(sol => <Linha key={sol.id} sol={sol}/>)}
+      {feitas.length > 0 && <>
+        <SectionTitle>Já concluídos</SectionTitle>
+        {feitas.map(sol => <Linha key={sol.id} sol={sol}/>)}
+      </>}
+    </div>
+  );
+}
+
 function TurnosLivres({ motoboys }) {
   const [cfg, setCfg] = useState(null);
   const [vagas, setVagas] = useState({});
@@ -4709,6 +4807,21 @@ export default function App() {
   const bloqueados = empresariosReais.filter(e=>e.bloqueado).length;
   const banidos   = motoboysReais.filter(m=>m.banido).length;
 
+  // 19/12/2026: contagem de pedidos de exclusão de conta pendentes (bolinha na aba Exclusões)
+  const [exclusoesPendentes, setExclusoesPendentes] = useState(0);
+  async function contarExclusoesPendentes() {
+    try {
+      const { count } = await supabase.from("solicitacoes_exclusao")
+        .select("id", { count: "exact", head: true }).eq("status", "pendente");
+      setExclusoesPendentes(count || 0);
+    } catch (e) {}
+  }
+  useEffect(() => {
+    contarExclusoesPendentes();
+    const t = setInterval(contarExclusoesPendentes, 60000);
+    return () => clearInterval(t);
+  }, []);
+
   const ABAS = [
     {id:"dashboard",label:"📊 Dashboard"},
     {id:"corridas",label:"🛵 Corridas Ativas", badge: corridasAtivas.length},
@@ -4720,6 +4833,7 @@ export default function App() {
     {id:"clientes",label:"👤 Clientes"},
     {id:"historico",label:"📋 Histórico"},
     {id:"avaliacoes",label:"⭐ Avaliações"},
+    {id:"exclusoes",label:"🗑️ Exclusões", badge: exclusoesPendentes},
   ];
 
   if (carregando) return (
@@ -4912,6 +5026,7 @@ export default function App() {
         {aba==="clientes"         && <Clientes clientes={clientes} setClientes={setClientes} historico={historico} empresarios={empresariosReais}/>}
         {aba==="historico"        && <Historico historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
         {aba==="avaliacoes"        && <Avaliacoes avaliacoes={avaliacoes} motoboys={motoboysReais}/>}
+        {aba==="exclusoes"         && <Exclusoes motoboys={motoboysReais} empresarios={empresariosReais} onMudou={contarExclusoesPendentes}/>}
       </div>
     </div>
   );

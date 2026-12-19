@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient.js";
+import ExcluirConta from "./ExcluirConta.jsx";
 
 // Adicionado em 24/09/2026 a pedido do Alessandro: detecta sozinho se está
 // no verão (alta temporada em Ilhabela), sem precisar lembrar de avisar
@@ -4248,6 +4249,9 @@ export default function AppEmpresario() {
         {aba==="historico" && <HistoricoEmp historico={historicoData} carregando={carregandoHistorico} mesSelecionado={mesHistorico} setMesSelecionado={setMesHistorico} mesesDisponiveis={gerarMesesDisponiveis()} empresa={empresa}/>}
         {aba==="clientes"  && <ClientesSalvos clientes={clientes} setClientes={setClientes} empresaId={empresa.id}/>}
       </div>
+
+      {/* 19/12/2026: botão "Excluir minha conta" (exigência da Google Play). Pedido vai pra aba Exclusões do Admin. */}
+      <ExcluirConta tipo="empresario" perfilId={empresa?.id}/>
 
 
 
