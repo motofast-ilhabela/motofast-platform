@@ -39,7 +39,7 @@ export default function ExcluirConta({ tipo, perfilId }) {
         perfil_id: perfilId,
         email: user.email || null,
         motivo: motivo.trim() || null,
-        origem: "site",
+        origem: "web",
         status: "pendente",
       });
       if (error) {
