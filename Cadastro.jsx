@@ -2,15 +2,15 @@ import { useState } from "react";
 import { supabase } from "./supabaseClient.js";
 
 // 19/12/2026: o link do e-mail "Esqueci minha senha" caía na tela de login em vez da tela de
-// nova senha. No app nativo (Capacitor) o endereço do app é https://localhost (Android) ou
-// capacitor://localhost (iPhone) — o Supabase não aceita esse endereço como destino do link e
-// manda a pessoa pra página inicial. Agora o link sempre aponta pro endereço público do site
-// (no app nativo) e continua usando o endereço atual no navegador do site.
-const URL_SITE_PRODUCAO = "https://motofast-platform.vercel.app";
+// nova senha. O Supabase só aceita como destino do link os endereços liberados em
+// Authentication > URL Configuration (hoje: https://www.motofastentregas.com.br/**).
+// No app nativo (Capacitor) o endereço do app é https://localhost ou capacitor://localhost, e no
+// site pode ser outro endereço (ex.: .vercel.app) — nesses casos o Supabase ignorava o destino e
+// mandava pra página inicial. Agora o link SEMPRE aponta pro site oficial liberado.
+// Se o endereço oficial mudar, trocar aqui e em URL Configuration no Supabase.
+const URL_SITE_PRODUCAO = "https://www.motofastentregas.com.br";
 function urlRedefinirSenha() {
-  const o = window.location.origin;
-  const ehApp = !/^https?:/i.test(o) || /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(o);
-  return (ehApp ? URL_SITE_PRODUCAO : o) + "/redefinir-senha";
+  return URL_SITE_PRODUCAO + "/redefinir-senha";
 }
 
 const SUPORTE_TEL = "5512991213656";
