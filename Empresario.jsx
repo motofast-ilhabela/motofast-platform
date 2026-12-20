@@ -3307,7 +3307,7 @@ function BloqueioLimiteEntregas({ empresa }) {
 // O combinado de sempre continua valendo: pagar no dia seguinte ou na segunda-feira.
 // IMPORTANTE: a aba só aparece pra todo mundo quando SALDO_LIBERADO = true. Enquanto o desconto
 // automático na entrega não estiver pronto, fica false (só conta de teste enxerga a aba).
-const SALDO_LIBERADO = false;
+const SALDO_LIBERADO = true;
 const RECARGA_MINIMA = 15;
 const fmtDataHora = (d) => d ? new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 
