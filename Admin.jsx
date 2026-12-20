@@ -3646,6 +3646,126 @@ function Exclusoes({ motoboys, empresarios, onMudou }) {
   );
 }
 
+// ─── SALDOS E RECARGAS (19/12/2026) ───────────────────────────────────────────
+// Aprovar/recusar pedidos de recarga dos estabelecimentos e ver saldos. Tudo passa pelas funções
+// do banco (aprovar_recarga, recusar_recarga, ajustar_saldo), que só o admin consegue executar.
+function SaldosRecargas({ empresarios, onMudou }) {
+  const [recargas, setRecargas] = useState([]);
+  const [saldos, setSaldos] = useState([]);
+  const [carregando, setCarregando] = useState(true);
+  const [trabalhando, setTrabalhando] = useState(null);
+  const [msg, setMsg] = useState(null);
+  const [ajEmp, setAjEmp] = useState("");
+  const [ajValor, setAjValor] = useState("");
+  const [ajDesc, setAjDesc] = useState("");
+  const brl = (v) => "R$" + Number(v || 0).toFixed(2).replace(".", ",");
+  const quando = (d) => d ? new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  const nomeDe = (id) => (empresarios || []).find(e => e.id === id)?.nome || "(estabelecimento)";
+
+  async function carregar() {
+    setCarregando(true);
+    const [r, s] = await Promise.all([
+      supabase.from("recargas_empresario").select("*").order("criado_em", { ascending: false }).limit(150),
+      supabase.from("saldo_empresario").select("*").order("atualizado_em", { ascending: false }),
+    ]);
+    if (r.error) setMsg({ ok:false, texto:"Erro ao carregar: " + r.error.message });
+    setRecargas(r.data || []);
+    setSaldos(s.data || []);
+    setCarregando(false);
+    if (onMudou) onMudou();
+  }
+  useEffect(() => { carregar(); }, []);
+
+  async function aprovar(r) {
+    if (!window.confirm(`Aprovar a recarga de ${brl(r.valor)} de ${nomeDe(r.empresario_id)}?\n\nConfira se o Pix de ${brl(r.valor)} realmente entrou na conta antes de aprovar.`)) return;
+    setTrabalhando(r.id); setMsg(null);
+    const { error } = await supabase.rpc("aprovar_recarga", { p_id: r.id });
+    setMsg(error ? { ok:false, texto:"❌ Não aprovou: " + error.message } : { ok:true, texto:`✅ Recarga de ${brl(r.valor)} aprovada (${nomeDe(r.empresario_id)}).` });
+    setTrabalhando(null); carregar();
+  }
+  async function recusar(r) {
+    const obs = window.prompt(`Recusar a recarga de ${brl(r.valor)} de ${nomeDe(r.empresario_id)}.\nMotivo (opcional):`, "");
+    if (obs === null) return;
+    setTrabalhando(r.id); setMsg(null);
+    const { error } = await supabase.rpc("recusar_recarga", { p_id: r.id, p_obs: obs || null });
+    setMsg(error ? { ok:false, texto:"❌ Não recusou: " + error.message } : { ok:true, texto:"Recarga recusada." });
+    setTrabalhando(null); carregar();
+  }
+  async function ajustar() {
+    const v = Number(String(ajValor).replace(",", "."));
+    if (!ajEmp || !v || !ajDesc.trim()) { setMsg({ ok:false, texto:"Escolha o estabelecimento, o valor (positivo soma, negativo tira) e escreva o motivo." }); return; }
+    if (!window.confirm(`Ajustar o saldo de ${nomeDe(ajEmp)} em ${v > 0 ? "+" : ""}${brl(v)}?\nMotivo: ${ajDesc}`)) return;
+    setTrabalhando("ajuste"); setMsg(null);
+    const { error } = await supabase.rpc("ajustar_saldo", { p_empresario: ajEmp, p_valor: v, p_descricao: ajDesc.trim() });
+    setMsg(error ? { ok:false, texto:"❌ Não ajustou: " + error.message } : { ok:true, texto:"✅ Saldo ajustado." });
+    if (!error) { setAjValor(""); setAjDesc(""); }
+    setTrabalhando(null); carregar();
+  }
+
+  const pendentes = recargas.filter(x => x.status === "pendente");
+  const resolvidas = recargas.filter(x => x.status !== "pendente").slice(0, 30);
+  const th = {color:"#9ca3af",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1};
+
+  return (
+    <div>
+      <SectionTitle>💰 Saldos e recargas</SectionTitle>
+      {msg && <div style={{background:msg.ok?"#0d3d2e":"#3d1010",border:`1px solid ${msg.ok?"#34d399":"#ef4444"}`,borderRadius:8,padding:"10px 14px",marginBottom:12,color:msg.ok?"#34d399":"#f87171",fontSize:13}}>{msg.texto}</div>}
+
+      <Card style={{marginBottom:14,border:pendentes.length?"1px solid #f59e0b":undefined}}>
+        <div style={th}>⏳ Pedidos aguardando ({pendentes.length})</div>
+        {carregando && <div style={{color:"#6b7280",fontSize:13,marginTop:8}}>Carregando...</div>}
+        {!carregando && pendentes.length === 0 && <div style={{color:"#6b7280",fontSize:13,marginTop:8}}>Nenhum pedido de recarga pendente.</div>}
+        {pendentes.map(r => (
+          <div key={r.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",padding:"10px 0",borderTop:"1px solid #1f2937",marginTop:8}}>
+            <div>
+              <div style={{color:"#f9fafb",fontWeight:800,fontSize:15}}>{nomeDe(r.empresario_id)} · {brl(r.valor)}</div>
+              <div style={{color:"#6b7280",fontSize:12}}>Pedido em {quando(r.criado_em)} · só aprove depois de ver o Pix na conta e o comprovante</div>
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <Btn small onClick={()=>aprovar(r)} disabled={trabalhando===r.id}>✅ Aprovar</Btn>
+              <Btn small cor="perigo" onClick={()=>recusar(r)} disabled={trabalhando===r.id}>Recusar</Btn>
+            </div>
+          </div>
+        ))}
+      </Card>
+
+      <Card style={{marginBottom:14}}>
+        <div style={th}>Saldos atuais</div>
+        {saldos.length === 0 && <div style={{color:"#6b7280",fontSize:13,marginTop:8}}>Nenhum estabelecimento com saldo ainda.</div>}
+        {saldos.map(s => (
+          <div key={s.empresario_id} style={{display:"flex",justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid #1f2937",marginTop:6}}>
+            <span style={{color:"#f9fafb",fontSize:13}}>{nomeDe(s.empresario_id)}</span>
+            <b style={{color:Number(s.saldo)>0?"#34d399":"#9ca3af",fontSize:14}}>{brl(s.saldo)}</b>
+          </div>
+        ))}
+      </Card>
+
+      <Card style={{marginBottom:14}}>
+        <div style={th}>Ajuste manual de saldo</div>
+        <div style={{color:"#6b7280",fontSize:12,margin:"6px 0 10px"}}>Use só pra corrigir algo. Valor positivo soma, negativo tira. Fica registrado no extrato da loja.</div>
+        <SelInput label="Estabelecimento" value={ajEmp} onChange={setAjEmp}>
+          <option value="">Escolha...</option>
+          {(empresarios || []).slice().sort((a,b)=>String(a.nome).localeCompare(String(b.nome))).map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+        </SelInput>
+        <Inp label="Valor (ex: 10 ou -10)" value={ajValor} onChange={setAjValor}/>
+        <Inp label="Motivo (a loja vê isso no extrato)" value={ajDesc} onChange={setAjDesc}/>
+        <Btn onClick={ajustar} disabled={trabalhando==="ajuste"} cor="amarelo">Aplicar ajuste</Btn>
+      </Card>
+
+      <Card>
+        <div style={th}>Últimos pedidos resolvidos</div>
+        {resolvidas.length === 0 && <div style={{color:"#6b7280",fontSize:13,marginTop:8}}>Nada ainda.</div>}
+        {resolvidas.map(r => (
+          <div key={r.id} style={{display:"flex",justifyContent:"space-between",gap:8,padding:"8px 0",borderTop:"1px solid #1f2937",marginTop:6,flexWrap:"wrap"}}>
+            <span style={{color:"#f9fafb",fontSize:13}}>{nomeDe(r.empresario_id)} · {brl(r.valor)}{r.observacao ? <span style={{color:"#6b7280"}}> · {r.observacao}</span> : null}</span>
+            <span style={{color:r.status==="aprovada"?"#34d399":"#f87171",fontSize:12,fontWeight:700}}>{r.status==="aprovada"?"Aprovada":"Recusada"} · {quando(r.resolvido_em)}</span>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
 function TurnosLivres({ motoboys }) {
   const [cfg, setCfg] = useState(null);
   const [vagas, setVagas] = useState({});
@@ -4834,6 +4954,7 @@ export default function App() {
     {id:"historico",label:"📋 Histórico"},
     {id:"avaliacoes",label:"⭐ Avaliações"},
     {id:"exclusoes",label:"🗑️ Exclusões", badge: exclusoesPendentes},
+    {id:"saldos",label:"💰 Saldos"},
   ];
 
   if (carregando) return (
@@ -5027,6 +5148,7 @@ export default function App() {
         {aba==="historico"        && <Historico historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
         {aba==="avaliacoes"        && <Avaliacoes avaliacoes={avaliacoes} motoboys={motoboysReais}/>}
         {aba==="exclusoes"         && <Exclusoes motoboys={motoboysReais} empresarios={empresariosReais} onMudou={contarExclusoesPendentes}/>}
+        {aba==="saldos"            && <SaldosRecargas empresarios={empresariosReais}/>}
       </div>
     </div>
   );

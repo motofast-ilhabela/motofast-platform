@@ -3284,6 +3284,131 @@ function BloqueioLimiteEntregas({ empresa }) {
   );
 }
 
+// ─── SALDO / RECARGA (19/12/2026) ─────────────────────────────────────────────
+// Opção EXTRA: o estabelecimento pode recarregar um saldo (mínimo R$ 15, sem máximo). A recarga é
+// manual: pede aqui, paga o Pix e manda o comprovante; a equipe confere e aprova no Admin.
+// O combinado de sempre continua valendo: pagar no dia seguinte ou na segunda-feira.
+// IMPORTANTE: a aba só aparece pra todo mundo quando SALDO_LIBERADO = true. Enquanto o desconto
+// automático na entrega não estiver pronto, fica false (só conta de teste enxerga a aba).
+const SALDO_LIBERADO = false;
+const RECARGA_MINIMA = 15;
+const fmtDataHora = (d) => d ? new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+
+function SaldoEmpresario({ empresa }) {
+  const [saldo, setSaldo] = useState(null);
+  const [extrato, setExtrato] = useState([]);
+  const [pendentes, setPendentes] = useState([]);
+  const [valor, setValor] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const [recemCriada, setRecemCriada] = useState(null);
+
+  async function carregar() {
+    if (!empresa?.id) return;
+    const [s, ex, rc] = await Promise.all([
+      supabase.from("saldo_empresario").select("saldo").eq("empresario_id", empresa.id).maybeSingle(),
+      supabase.from("extrato_saldo").select("*").eq("empresario_id", empresa.id).order("criado_em", { ascending: false }).limit(60),
+      supabase.from("recargas_empresario").select("*").eq("empresario_id", empresa.id).eq("status", "pendente").order("criado_em", { ascending: false }),
+    ]);
+    setSaldo(Number(s.data?.saldo || 0));
+    setExtrato(ex.data || []);
+    setPendentes(rc.data || []);
+  }
+  useEffect(() => { carregar(); }, [empresa?.id]);
+
+  async function pedirRecarga() {
+    setErro("");
+    const v = Number(String(valor).replace(",", "."));
+    if (!v || v < RECARGA_MINIMA) { setErro(`A recarga mínima é ${fmtR(RECARGA_MINIMA)}.`); return; }
+    setEnviando(true);
+    const { error } = await supabase.rpc("solicitar_recarga", { p_valor: v });
+    setEnviando(false);
+    if (error) {
+      setErro(/3 pedidos/.test(error.message || "")
+        ? "Você já tem 3 pedidos de recarga aguardando aprovação. Envie os comprovantes e aguarde a equipe aprovar."
+        : "Não foi possível pedir a recarga agora. Tente de novo em instantes.");
+      return;
+    }
+    setRecemCriada(v);
+    setValor("");
+    carregar();
+  }
+
+  const zap = (v) => `https://wa.me/${SUPORTE_TEL}?text=${encodeURIComponent(`Olá! Sou do estabelecimento ${empresa?.nome || ""}. Fiz o Pix de ${fmtR(v)} para recarregar meu saldo na MotoFast. Segue o comprovante:`)}`;
+  const rotulo = { recarga: "Recarga", entrega: "Entrega", cancelamento: "Cancelamento cobrado", ajuste: "Ajuste" };
+
+  return (
+    <div>
+      <Card style={{marginBottom:14,border:"1px solid #34d399"}}>
+        <div style={{color:"#9ca3af",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1}}>💰 Seu saldo MotoFast</div>
+        <div style={{color:"#34d399",fontWeight:900,fontSize:34,marginTop:4}}>{saldo === null ? "..." : fmtR(saldo)}</div>
+        <div style={{color:"#6b7280",fontSize:12,marginTop:6,lineHeight:1.6}}>
+          Recarregar é opcional. Você continua podendo pagar as entregas no dia seguinte ou na segunda-feira, como sempre.
+          Quando tem saldo, as entregas concluídas são descontadas dele.
+        </div>
+      </Card>
+
+      <Card style={{marginBottom:14}}>
+        <div style={{color:"#f9fafb",fontWeight:800,fontSize:15,marginBottom:10}}>➕ Recarregar</div>
+        <div style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:10}}>
+          {[15, 20, 30, 50, 100].map(v => (
+            <button key={v} onClick={() => setValor(String(v))}
+              style={{padding:"8px 14px",borderRadius:8,cursor:"pointer",fontWeight:700,fontSize:13,
+                background:Number(valor) === v ? "#0d3d2e" : "#0f172a",border:Number(valor) === v ? "2px solid #34d399" : "1px solid #374151",color:Number(valor) === v ? "#34d399" : "#d1d5db"}}>
+              {fmtR(v)}
+            </button>
+          ))}
+        </div>
+        <Inp label={`Ou digite outro valor (mínimo ${fmtR(RECARGA_MINIMA)}, sem máximo)`} value={valor} onChange={setValor} placeholder="Ex: 150"/>
+        {erro && <div style={{background:"#3d1010",border:"1px solid #ef4444",borderRadius:8,padding:"8px 12px",marginBottom:10,color:"#f87171",fontSize:13}}>{erro}</div>}
+        <Btn onClick={pedirRecarga} disabled={enviando || !valor}>{enviando ? "Enviando..." : "Pedir recarga"}</Btn>
+
+        {recemCriada && (
+          <div style={{marginTop:14,background:"#0f172a",border:"1px solid #34d399",borderRadius:10,padding:"14px 16px"}}>
+            <div style={{color:"#34d399",fontWeight:800,fontSize:14,marginBottom:6}}>✅ Pedido de recarga de {fmtR(recemCriada)} criado</div>
+            <div style={{color:"#d1d5db",fontSize:13,lineHeight:1.7}}>
+              1) Faça o Pix de <b>{fmtR(recemCriada)}</b> para a chave abaixo.<br/>
+              2) Mande o <b>comprovante</b> pelo WhatsApp (obrigatório, é com ele que a equipe libera seu saldo).
+            </div>
+            <CartaoPix/>
+            <a href={zap(recemCriada)} target="_blank" rel="noreferrer"
+              style={{display:"inline-block",marginTop:12,background:"#10b981",borderRadius:8,padding:"10px 18px",textDecoration:"none",fontWeight:700,fontSize:14,color:"#fff"}}>
+              💬 Enviar comprovante no WhatsApp
+            </a>
+          </div>
+        )}
+      </Card>
+
+      {pendentes.length > 0 && (
+        <Card style={{marginBottom:14,border:"1px solid #f59e0b"}}>
+          <div style={{color:"#f59e0b",fontWeight:800,fontSize:14,marginBottom:8}}>⏳ Aguardando aprovação da equipe</div>
+          {pendentes.map(r => (
+            <div key={r.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 0",borderTop:"1px solid #1f2937"}}>
+              <div style={{color:"#f9fafb",fontSize:13}}><b>{fmtR(r.valor)}</b> <span style={{color:"#6b7280"}}>· pedido em {fmtDataHora(r.criado_em)}</span></div>
+              <a href={zap(r.valor)} target="_blank" rel="noreferrer" style={{color:"#34d399",fontSize:12,fontWeight:700}}>Enviar comprovante</a>
+            </div>
+          ))}
+          <div style={{color:"#6b7280",fontSize:11,marginTop:6}}>Assim que a equipe conferir o comprovante, o saldo entra aqui.</div>
+        </Card>
+      )}
+
+      <Card>
+        <div style={{color:"#f9fafb",fontWeight:800,fontSize:15,marginBottom:10}}>📒 Extrato</div>
+        {extrato.length === 0 && <div style={{color:"#6b7280",fontSize:13}}>Nenhuma movimentação ainda.</div>}
+        {extrato.map(x => (
+          <div key={x.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,padding:"8px 0",borderTop:"1px solid #1f2937"}}>
+            <div>
+              <div style={{color:"#f9fafb",fontSize:13,fontWeight:600}}>{rotulo[x.tipo] || x.tipo}{x.descricao ? ` · ${x.descricao}` : ""}</div>
+              <div style={{color:"#6b7280",fontSize:11}}>{fmtDataHora(x.criado_em)} · saldo depois: {fmtR(x.saldo_apos)}</div>
+            </div>
+            <div style={{color:Number(x.valor) >= 0 ? "#34d399" : "#f87171",fontWeight:800,fontSize:14,whiteSpace:"nowrap"}}>{Number(x.valor) >= 0 ? "+" : "−"}{fmtR(Math.abs(x.valor))}</div>
+          </div>
+        ))}
+      </Card>
+    </div>
+  );
+}
+
 // ─── APP EMPRESÁRIO ───────────────────────────────────────────────────────────
 
 // Prova de cobrança (04/11/2026): mostra o valor que a loja digitou + forma de pagamento + edições.
@@ -3457,6 +3582,7 @@ export default function AppEmpresario() {
             taxaSemanalPaga: emp.taxa_semanal_paga || false,
             taxaSemanalPagaEm: emp.taxa_semanal_paga_em || null,
             pagamentosSemanais: emp.pagamentos_semanais || {},
+            contaTeste: !!emp.conta_teste,
           });
 
           // Carrega clientes desse empresário
@@ -3643,6 +3769,7 @@ export default function AppEmpresario() {
       taxaSemanalPaga: emp.taxa_semanal_paga || false,
       taxaSemanalPagaEm: emp.taxa_semanal_paga_em || null,
       pagamentosSemanais: emp.pagamentos_semanais || {},
+      contaTeste: !!emp.conta_teste,
     }));
   }
 
@@ -4208,6 +4335,7 @@ export default function AppEmpresario() {
     {id:"ativos",   label:"🚦 Pedidos Ativos", badge:pedidosAtivos},
     {id:"historico",label:"📋 Histórico"},
     {id:"clientes", label:"👤 Clientes"},
+    ...((SALDO_LIBERADO || empresa?.contaTeste) ? [{id:"saldo", label:"💰 Saldo"}] : []),
   ];
 
   return (
@@ -4248,6 +4376,7 @@ export default function AppEmpresario() {
         {aba==="ativos"    && <PedidosAtivos pedidos={pedidos} setPedidos={setPedidos} clientes={clientes} setClientes={setClientes} empresa={empresaView} onRecarregar={()=>carregarPedidos(empresa.id)} limiteAtingido={limiteAtingido} onRepublicar={republicarPedidoCancelado}/>}
         {aba==="historico" && <HistoricoEmp historico={historicoData} carregando={carregandoHistorico} mesSelecionado={mesHistorico} setMesSelecionado={setMesHistorico} mesesDisponiveis={gerarMesesDisponiveis()} empresa={empresa}/>}
         {aba==="clientes"  && <ClientesSalvos clientes={clientes} setClientes={setClientes} empresaId={empresa.id}/>}
+        {aba==="saldo"     && (SALDO_LIBERADO || empresa?.contaTeste) && <SaldoEmpresario empresa={empresa}/>}
       </div>
 
       {/* 19/12/2026: botão "Excluir minha conta" (exigência da Google Play). Pedido vai pra aba Exclusões do Admin. */}
