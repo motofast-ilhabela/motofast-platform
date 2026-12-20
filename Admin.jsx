@@ -523,13 +523,13 @@ function Repasse({ historico, setHistorico, motoboys, empresarios }) {
     let taxas, entsPendentes;
     if (emp.planoPagamentoMotoboy === "diario") {
       const hojeISORepasse = dataLocalISO();
-      entsPendentes = entsHistoricoCompleto.filter(e => e.data !== hojeISORepasse && !emp.pagamentosDiarios?.[e.data]);
-      taxas = entsPendentes.reduce((s,e)=>s+e.taxaEmpresario,0);
+      entsPendentes = entsHistoricoCompleto.filter(e => e.data !== hojeISORepasse && !emp.pagamentosDiarios?.[e.data] && !e.pagoComSaldo);
+      taxas = entsPendentes.reduce((s,e)=>s+e.cobravelEmp,0);
     } else {
       const porSemanaRepasse = {};
       entsHistoricoCompleto.forEach(e=>{
         if (!porSemanaRepasse[e.semana]) porSemanaRepasse[e.semana] = 0;
-        porSemanaRepasse[e.semana] += e.taxaEmpresario;
+        porSemanaRepasse[e.semana] += e.cobravelEmp;
       });
       const semanasComSaldo = new Set(Object.entries(porSemanaRepasse)
         .filter(([semana,total])=>Math.max(0,total-(emp.pagamentosSemanais?.[semana]||0))>0)
@@ -1626,7 +1626,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
   function totalSemana(emp) {
     const segundaAtual2 = segundaFeiraDaSemana(new Date());
     const ents = historico.filter(e=>e.empresarioId===emp.id&&e.status==="Entregue"&&e.semana===segundaAtual2&&!e.repasePago);
-    const taxas = ents.reduce((s,e)=>s+e.taxaEmpresario,0);
+    const taxas = ents.reduce((s,e)=>s+e.cobravelEmp,0);
     const valorPlano = emp.planoPagamento==="mensal" ? MENSALIDADE*4 : MENSALIDADE;
     const mens = emp.planoGratis||emp.mensalidadePaga?0:valorPlano;
     return {taxas:+taxas.toFixed(2), mensalidade:mens, total:+(taxas+mens).toFixed(2), qtd:ents.length};
@@ -1961,17 +1961,21 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
 
           {abaEmp==="porDia" && (()=>{
             const entregasDia = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&e.data===dataSelecionadaEmp);
-            const totalDia = entregasDia.reduce((s,e)=>s+e.taxaEmpresario,0);
+            const totalDia = entregasDia.reduce((s,e)=>s+e.cobravelEmp,0);
             const dataFmt = new Date(dataSelecionadaEmp+"T12:00:00").toLocaleDateString("pt-BR");
             const hojeISO = dataLocalISO();
             const ontemISO = (()=>{ const d=new Date(); d.setDate(d.getDate()-1); return dataLocalISO(d); })();
             const planoDiarioEmp = empSel.planoPagamentoMotoboy === "diario";
             function statusDoDiaEmp(data) {
               if (planoDiarioEmp) {
-                return empSel.pagamentosDiarios?.[data] ? "pago" : "pendente";
+                if (empSel.pagamentosDiarios?.[data]) return "pago";
+                // dia em que TODAS as entregas foram pagas com crédito: está pago
+                const doDiaEmp = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&e.data===data);
+                if (doDiaEmp.length > 0 && doDiaEmp.every(e=>e.pagoComSaldo)) return "pago";
+                return "pendente";
               }
               const semanaDoDia = segundaFeiraDaSemana(new Date(data+"T12:00:00"));
-              const totalSemanaDoDia = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&e.semana===semanaDoDia).reduce((s,e)=>s+e.taxaEmpresario,0);
+              const totalSemanaDoDia = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&e.semana===semanaDoDia).reduce((s,e)=>s+e.cobravelEmp,0);
               const pagoSemanaDoDia = empSel.pagamentosSemanais?.[semanaDoDia] || 0;
               return (totalSemanaDoDia - pagoSemanaDoDia <= 0.001) ? "pago" : "pendente";
             }
@@ -1989,15 +1993,15 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
               historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue").forEach(e=>{
                 if (!porSemanaMap[e.semana]) porSemanaMap[e.semana] = {qtd:0, total:0};
                 porSemanaMap[e.semana].qtd++;
-                porSemanaMap[e.semana].total += e.taxaEmpresario;
+                porSemanaMap[e.semana].total += e.cobravelEmp;
               });
             }
             const semanasOrdenadas = Object.entries(porSemanaMap).sort((a,b)=>b[0].localeCompare(a[0]));
 
             let entregasSemanaPendentesEmp, totalSemanaPendenteEmp;
             if (planoDiarioEmp) {
-              entregasSemanaPendentesEmp = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&!empSel.pagamentosDiarios?.[e.data]);
-              totalSemanaPendenteEmp = entregasSemanaPendentesEmp.reduce((s,e)=>s+e.taxaEmpresario,0);
+              entregasSemanaPendentesEmp = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&!e.pagoComSaldo&&!empSel.pagamentosDiarios?.[e.data]);
+              totalSemanaPendenteEmp = entregasSemanaPendentesEmp.reduce((s,e)=>s+e.cobravelEmp,0);
             } else {
               entregasSemanaPendentesEmp = [];
               totalSemanaPendenteEmp = semanasOrdenadas.reduce((s,[semana,info])=>{
@@ -2010,7 +2014,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
             historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue").forEach(e=>{
               if (!porDia[e.data]) porDia[e.data] = {qtd:0, total:0};
               porDia[e.data].qtd++;
-              porDia[e.data].total += e.taxaEmpresario;
+              porDia[e.data].total += e.cobravelEmp;
             });
             const diasOrdenados = Object.entries(porDia).sort((a,b)=>b[0].localeCompare(a[0]));
 
@@ -2124,7 +2128,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                           )}
                         </div>
                         <div style={{textAlign:"right"}}>
-                          <div style={{color:"#60a5fa",fontWeight:700,fontSize:13}}>R${e.taxaEmpresario}</div>
+                          <div style={{color:"#60a5fa",fontWeight:700,fontSize:13}}>R${e.taxaEmpresario}{e.pagoComSaldo && <span style={{color:"#34d399",fontSize:10,fontWeight:800,marginLeft:6}}>💰 Paga com crédito</span>}</div>
                           {e.taxaChamado > 0 && <div style={{color:"#fbbf24",fontSize:10,fontWeight:700}}>inclui R${e.taxaChamado} de locação</div>}
                           {e.status==="Entregue" && (
                             <button onClick={()=>{ setRecalcE(e); setRecalcLink(""); setRecalcKm(""); setRecalcMsg(""); }}
@@ -2434,7 +2438,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                   {diasComEntrega.map(dia=>{
                     const pago = empSel.pagamentosDiarios?.[dia];
                     const ents = historico.filter(e=>e.empresarioId===empSel.id&&e.data===dia&&e.status==="Entregue");
-                    const total = ents.reduce((s,e)=>s+e.taxaEmpresario,0).toFixed(2);
+                    const total = ents.reduce((s,e)=>s+e.cobravelEmp,0).toFixed(2);
                     const bg = pago?"#0d3d2e":"#0f172a";
                     const brd = pago?"#34d399":"#374151";
                     const nomeDia = nomesDiaSemana[new Date(dia+"T12:00:00").getDay()];
@@ -2445,6 +2449,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                           <span style={{color:"#6b7280",fontSize:12}}>{dia.split("-").reverse().join("/")}</span>
                           <span style={{color:"#60a5fa",fontWeight:700}}>R${total}</span>
                           <span style={{color:"#4b5563",fontSize:11}}>{ents.length} ent.</span>
+                          {ents.some(e=>e.pagoComSaldo) && <span style={{color:"#34d399",fontSize:10,fontWeight:800}}>💰 {ents.filter(e=>e.pagoComSaldo).length} paga(s) com crédito</span>}
                         </div>
                         <div style={{display:"flex",alignItems:"center",gap:8}}>
                           {pago ? <Tag label="✅ Pago" cor="#34d399"/> : <Tag label="⚠️ Pendente" cor="#fbbf24"/>}
@@ -2470,14 +2475,14 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                 // semana, então marcar como paga aqui fica definitivo.
                 const semanaAnterior3 = segundaFeiraDaSemana(new Date(new Date().setDate(new Date().getDate()-7)));
                 const entsSemana = historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue"&&e.semana===semanaAnterior3);
-                const totalSemanaTaxa = entsSemana.reduce((s,e)=>s+e.taxaEmpresario,0);
+                const totalSemanaTaxa = entsSemana.reduce((s,e)=>s+e.cobravelEmp,0);
                 const valorJaPago = empSel.pagamentosSemanais?.[semanaAnterior3] || 0;
                 const pendenteSemanaAtual = Math.max(0, totalSemanaTaxa - valorJaPago);
                 const inputId = `valor-pago-semana-${empSel.id}`;
                 const porSemanaMapPag = {};
                 historico.filter(e=>e.empresarioId===empSel.id&&e.status==="Entregue").forEach(e=>{
                   if (!porSemanaMapPag[e.semana]) porSemanaMapPag[e.semana] = 0;
-                  porSemanaMapPag[e.semana] += e.taxaEmpresario;
+                  porSemanaMapPag[e.semana] += e.cobravelEmp;
                 });
                 const totalPendenteGeral = Object.entries(porSemanaMapPag).reduce((s,[sem,tot])=>{
                   const pg = empSel.pagamentosSemanais?.[sem] || 0;
@@ -4714,6 +4719,9 @@ export default function App() {
             bairro: p.bairro || "",
             pagamento: p.forma_pagamento || "pix",
             taxaEmpresario: taxaEmp,
+            // 20/12/2026: entrega paga com crédito não entra na conta do que a loja deve
+            pagoComSaldo: !!p.pago_com_saldo,
+            cobravelEmp: p.pago_com_saldo ? 0 : taxaEmp,
             taxaMotoboy: taxaMb,
             taxaChamado: Number(p.taxa_chamado) || 0,
             lucro: lucroEntrega,

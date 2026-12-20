@@ -237,6 +237,8 @@ function camposCancelamento(c, p) {
 const ehIfoodTel = (t) => String(t||"").trim().toLowerCase() === "ifood";
 const temWhats = (t) => !ehIfoodTel(t) && String(t||"").replace(/\D/g,"").length >= 8;
 const fmtR = (v) => "R$" + Number(v || 0).toFixed(2).replace(".", ",");
+// 20/12/2026: entrega paga com crédito NÃO entra na conta do que a loja deve (cobrável = 0)
+const cobravel = (e) => (e && e.pagoComSaldo) ? 0 : (Number(e && e.taxa) || 0);
 
 // Bairros com preço FIXO especial, independente da distância calculada por km —
 // usado quando um bairro específico precisa de valor diferente do que a fórmula
@@ -2611,7 +2613,11 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
   const planoDiario = empresa?.planoPagamentoMotoboy === "diario";
   function statusDoDia(dataISO) {
     if (planoDiario) {
-      return empresa?.pagamentosDiarios?.[dataISO] ? "pago" : "pendente";
+      if (empresa?.pagamentosDiarios?.[dataISO]) return "pago";
+      // dia em que TODAS as entregas foram pagas com crédito: está pago
+      const doDia = semanaEntregasRaw.filter(e=>e.dataISO===dataISO);
+      if (doDia.length > 0 && doDia.every(e=>e.pagoComSaldo)) return "pago";
+      return "pendente";
     }
     const semanaDoDia = segundaFeiraDaSemana(new Date(dataISO+"T12:00:00"));
     const totalSemanaDoDia = semanaEntregasRaw
@@ -2625,13 +2631,13 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
   // historico ja vem com status normalizado (Entregue / Cancelada) do App principal
   const todos = historico;
   const lista = filtro==="Todos" ? todos : todos.filter(e=>e.status===filtro);
-  const totalTaxas = todos.filter(e=>e.status==="Entregue").reduce((s,e)=>s+e.taxa,0);
+  const totalTaxas = todos.filter(e=>e.status==="Entregue").reduce((s,e)=>s+cobravel(e),0);
 
   // Entregas do dia selecionado — o mesmo valor "taxa" que o cliente pagou é o
   // valor que você repassa pra plataforma (a MotoFast fica com a margem dela e
   // paga o motoboy a partir desse valor) — não são dois números diferentes.
   const entregasDia = todos.filter(e=>e.status==="Entregue" && e.dataISO===dataSelecionada);
-  const totalDia = entregasDia.reduce((s,e)=>s+e.taxa,0);
+  const totalDia = entregasDia.reduce((s,e)=>s+cobravel(e),0);
   const dataFmt = new Date(dataSelecionada+"T12:00:00").toLocaleDateString("pt-BR");
   const hojeISO = dataLocalISO();
   const ontemISO = (()=>{ const d=new Date(); d.setDate(d.getDate()-1); return dataLocalISO(d); })();
@@ -2663,7 +2669,7 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
       const inicio = inicioObj.toISOString();
       const { data, error } = await buscarTodasPaginado(() => supabase
         .from("pedidos")
-        .select("taxa, criado_em")
+        .select("taxa, criado_em, pago_com_saldo")
         .eq("empresario_id", empresa.id)
         .or("status.eq.entregue,cancelamento_cobrado.eq.true")
         .gte("criado_em", inicio)
@@ -2672,7 +2678,9 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
       if (cancelado) return;
       if (error) { console.error("Erro ao carregar total pendente:", error); setCarregandoSemana(false); return; }
       setSemanaEntregasRaw((data||[]).map(p=>({
-        taxa: p.taxa,
+        // pago com crédito: cobrável zero (não entra em nenhuma soma de pendência)
+        taxa: p.pago_com_saldo ? 0 : p.taxa,
+        pagoComSaldo: !!p.pago_com_saldo,
         dataISO: dataLocalISO(new Date(p.criado_em)),
       })));
       setCarregandoSemana(false);
@@ -2725,7 +2733,7 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
     // ainda está pendente, de qualquer semana dentro dos últimos 120 dias, não só a
     // que está selecionada no momento.
     todasEntregasSemana = todasEntregasCarregadas;
-    entregasSemana = todasEntregasCarregadas.filter(e=>!statusDoDia(e.dataISO) || statusDoDia(e.dataISO)==="pendente");
+    entregasSemana = todasEntregasCarregadas.filter(e=>!e.pagoComSaldo && (!statusDoDia(e.dataISO) || statusDoDia(e.dataISO)==="pendente"));
     totalSemana = entregasSemana.reduce((s,e)=>s+e.taxa,0);
   }
 
@@ -2735,7 +2743,7 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
     if (!e.dataISO) return;
     if (!porDia[e.dataISO]) porDia[e.dataISO] = {qtd:0, total:0};
     porDia[e.dataISO].qtd++;
-    porDia[e.dataISO].total += e.taxa;
+    porDia[e.dataISO].total += cobravel(e);
   });
   const diasOrdenados = Object.entries(porDia).sort((a,b)=>b[0].localeCompare(a[0]));
 
@@ -2901,7 +2909,10 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
                   </div>
                 )}
               </div>
-              <span style={{color:"#60a5fa",fontWeight:700,fontSize:13,flexShrink:0}}>R${e.taxa}</span>
+              <span style={{textAlign:"right",flexShrink:0}}>
+                <span style={{color:"#60a5fa",fontWeight:700,fontSize:13,display:"block"}}>R${e.taxa}</span>
+                {e.pagoComSaldo && <span style={{color:"#34d399",fontSize:10,fontWeight:800}}>💰 Paga com crédito</span>}
+              </span>
             </div>
           ))}
         </Card>
@@ -2964,6 +2975,7 @@ function HistoricoEmp({ historico, carregando, mesSelecionado, setMesSelecionado
                 <div style={{textAlign:"right"}}>
                   <div style={entregue?{color:"#fbbf24",fontWeight:900,fontSize:18}:{color:"#6b7280",fontWeight:700,fontSize:16,textDecoration:"line-through"}}>R${e.taxa}</div>
                   {!entregue && <div style={{color:"#9ca3af",fontSize:10,fontWeight:700}}>sem cobrança</div>}
+                  {entregue && e.pagoComSaldo && <div style={{color:"#34d399",fontSize:10,fontWeight:800}}>💰 Paga com crédito</div>}
                   <div style={{color:pg.cor,fontSize:11,fontWeight:700}}>{pg.icon} {pg.label}</div>
                 </div>
               </div>
@@ -3503,7 +3515,7 @@ export default function AppEmpresario() {
       inicioObj.setDate(inicioObj.getDate()-120);
       const { data, error } = await buscarTodasPaginado(() => supabase
         .from("pedidos")
-        .select("taxa, criado_em")
+        .select("taxa, criado_em, pago_com_saldo")
         .eq("empresario_id", empresa.id)
         .or("status.eq.entregue,cancelamento_cobrado.eq.true")
         .gte("criado_em", inicioObj.toISOString())
@@ -3518,6 +3530,7 @@ export default function AppEmpresario() {
       const semanaAtualISO = segundaFeiraDaSemana(new Date());
       if (empresa.planoPagamentoMotoboy === "diario") {
         data.forEach(p=>{
+          if (p.pago_com_saldo) return; // pago com crédito: não entra no valor devido
           const diaISO = dataLocalISO(new Date(p.criado_em));
           if (diaISO >= hojeISO) return;
           if (!empresa.pagamentosDiarios?.[diaISO]) total += p.taxa;
@@ -3525,6 +3538,7 @@ export default function AppEmpresario() {
       } else {
         const porSemana = {};
         data.forEach(p=>{
+          if (p.pago_com_saldo) return; // pago com crédito: não entra no valor devido
           const semana = segundaFeiraDaSemana(new Date(p.criado_em));
           if (semana >= semanaAtualISO) return;
           porSemana[semana] = (porSemana[semana]||0) + p.taxa;
@@ -3963,6 +3977,7 @@ export default function AppEmpresario() {
       pagamento: p.forma_pagamento, taxa: p.taxa,
       valorPedido: p.valor_pedido, valorReceber: p.valor_receber, edicoes: Array.isArray(p.edicoes) ? p.edicoes : [],
       status: (p.status==="entregue"||p.cancelamento_cobrado) ? "Entregue" : "Cancelada",
+      pagoComSaldo: !!p.pago_com_saldo,
       cancelamentoCobrado: !!p.cancelamento_cobrado, taxaOriginal: Number(p.taxa_original)||0,
       motoboyNome: mapaMotoboys[p.motoboy_id]?.nome_completo || "—",
       // Adicionado em 06/10/2026: o card de cancelada do histórico já lia
