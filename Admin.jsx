@@ -3660,7 +3660,8 @@ function SaldosRecargas({ empresarios, onMudou }) {
   const [ajDesc, setAjDesc] = useState("");
   const brl = (v) => "R$" + Number(v || 0).toFixed(2).replace(".", ",");
   const quando = (d) => d ? new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
-  const nomeDe = (id) => (empresarios || []).find(e => e.id === id)?.nome || "(estabelecimento)";
+  const [nomesExtra, setNomesExtra] = useState({});
+  const nomeDe = (id) => (empresarios || []).find(e => e.id === id)?.nome || nomesExtra[id] || "(estabelecimento)";
 
   async function carregar() {
     setCarregando(true);
@@ -3671,6 +3672,12 @@ function SaldosRecargas({ empresarios, onMudou }) {
     if (r.error) setMsg({ ok:false, texto:"Erro ao carregar: " + r.error.message });
     setRecargas(r.data || []);
     setSaldos(s.data || []);
+    const ids = [...new Set([...(r.data || []).map(x => x.empresario_id), ...(s.data || []).map(x => x.empresario_id)])];
+    if (ids.length) {
+      const { data: nomes } = await supabase.from("empresarios").select("id, nome").in("id", ids);
+      const mapa = {}; (nomes || []).forEach(n => { mapa[n.id] = n.nome; });
+      setNomesExtra(mapa);
+    }
     setCarregando(false);
     if (onMudou) onMudou();
   }
@@ -4942,6 +4949,21 @@ export default function App() {
     return () => clearInterval(t);
   }, []);
 
+  // 19/12/2026: contagem de pedidos de recarga de crédito pendentes (bolinha vermelha na aba Créditos)
+  const [recargasPendentes, setRecargasPendentes] = useState(0);
+  async function contarRecargasPendentes() {
+    try {
+      const { count } = await supabase.from("recargas_empresario")
+        .select("id", { count: "exact", head: true }).eq("status", "pendente");
+      setRecargasPendentes(count || 0);
+    } catch (e) {}
+  }
+  useEffect(() => {
+    contarRecargasPendentes();
+    const t = setInterval(contarRecargasPendentes, 30000);
+    return () => clearInterval(t);
+  }, []);
+
   const ABAS = [
     {id:"dashboard",label:"📊 Dashboard"},
     {id:"corridas",label:"🛵 Corridas Ativas", badge: corridasAtivas.length},
@@ -4954,7 +4976,7 @@ export default function App() {
     {id:"historico",label:"📋 Histórico"},
     {id:"avaliacoes",label:"⭐ Avaliações"},
     {id:"exclusoes",label:"🗑️ Exclusões", badge: exclusoesPendentes},
-    {id:"saldos",label:"💰 Créditos"},
+    {id:"saldos",label:"💰 Créditos", badge: recargasPendentes},
   ];
 
   if (carregando) return (
@@ -5148,7 +5170,7 @@ export default function App() {
         {aba==="historico"        && <Historico historico={historico} motoboys={motoboysReais} empresarios={empresariosReais}/>}
         {aba==="avaliacoes"        && <Avaliacoes avaliacoes={avaliacoes} motoboys={motoboysReais}/>}
         {aba==="exclusoes"         && <Exclusoes motoboys={motoboysReais} empresarios={empresariosReais} onMudou={contarExclusoesPendentes}/>}
-        {aba==="saldos"            && <SaldosRecargas empresarios={empresariosReais}/>}
+        {aba==="saldos"            && <SaldosRecargas empresarios={empresariosReais} onMudou={contarRecargasPendentes}/>}
       </div>
     </div>
   );
