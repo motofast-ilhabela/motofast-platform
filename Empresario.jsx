@@ -4263,6 +4263,21 @@ export default function AppEmpresario() {
   // quem NÃO está em nenhum plano pago (nem grátis, nem mensalidade em dia).
   const limiteAtingido = !empresa.planoGratis && !empresa.mensalidadePaga && entregasMesAtual >= LIMITE_ENTREGAS_MES;
 
+  // 19/12/2026: crédito aparece direto no menu ("Crédito R$15"), pra loja ver sem entrar na aba
+  const [creditoMenu, setCreditoMenu] = useState(null);
+  const abaCreditoVisivel = SALDO_LIBERADO || !!empresa?.contaTeste;
+  useEffect(() => {
+    if (!empresa?.id || !abaCreditoVisivel) return;
+    let vivo = true;
+    async function lerCredito() {
+      const { data } = await supabase.from("saldo_empresario").select("saldo").eq("empresario_id", empresa.id).maybeSingle();
+      if (vivo) setCreditoMenu(Number(data?.saldo || 0));
+    }
+    lerCredito();
+    const t = setInterval(lerCredito, 30000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [empresa?.id, abaCreditoVisivel, aba]);
+
   if (carregando) {
     return (
       <div style={{minHeight:"100vh",background:"#0a0f1a",display:"flex",alignItems:"center",justifyContent:"center",fontFamily:"'Inter','Segoe UI',sans-serif"}}>
@@ -4329,21 +4344,6 @@ export default function AppEmpresario() {
   }
 
   const pedidosAtivos = pedidos.filter(p=>p.status==="aguardando"||p.status==="em_rota").length;
-
-  // 19/12/2026: crédito aparece direto no menu ("Crédito R$15"), pra loja ver sem entrar na aba
-  const [creditoMenu, setCreditoMenu] = useState(null);
-  const abaCreditoVisivel = SALDO_LIBERADO || !!empresa?.contaTeste;
-  useEffect(() => {
-    if (!empresa?.id || !abaCreditoVisivel) return;
-    let vivo = true;
-    async function lerCredito() {
-      const { data } = await supabase.from("saldo_empresario").select("saldo").eq("empresario_id", empresa.id).maybeSingle();
-      if (vivo) setCreditoMenu(Number(data?.saldo || 0));
-    }
-    lerCredito();
-    const t = setInterval(lerCredito, 30000);
-    return () => { vivo = false; clearInterval(t); };
-  }, [empresa?.id, abaCreditoVisivel, aba]);
 
   const ABAS = [
     {id:"nova",     label:"📦 Nova Entrega"},
