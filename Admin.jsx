@@ -3694,10 +3694,10 @@ function SaldosRecargas({ empresarios, onMudou }) {
   async function ajustar() {
     const v = Number(String(ajValor).replace(",", "."));
     if (!ajEmp || !v || !ajDesc.trim()) { setMsg({ ok:false, texto:"Escolha o estabelecimento, o valor (positivo soma, negativo tira) e escreva o motivo." }); return; }
-    if (!window.confirm(`Ajustar o saldo de ${nomeDe(ajEmp)} em ${v > 0 ? "+" : ""}${brl(v)}?\nMotivo: ${ajDesc}`)) return;
+    if (!window.confirm(`Ajustar o crédito de ${nomeDe(ajEmp)} em ${v > 0 ? "+" : ""}${brl(v)}?\nMotivo: ${ajDesc}`)) return;
     setTrabalhando("ajuste"); setMsg(null);
     const { error } = await supabase.rpc("ajustar_saldo", { p_empresario: ajEmp, p_valor: v, p_descricao: ajDesc.trim() });
-    setMsg(error ? { ok:false, texto:"❌ Não ajustou: " + error.message } : { ok:true, texto:"✅ Saldo ajustado." });
+    setMsg(error ? { ok:false, texto:"❌ Não ajustou: " + error.message } : { ok:true, texto:"✅ Crédito ajustado." });
     if (!error) { setAjValor(""); setAjDesc(""); }
     setTrabalhando(null); carregar();
   }
@@ -3708,7 +3708,7 @@ function SaldosRecargas({ empresarios, onMudou }) {
 
   return (
     <div>
-      <SectionTitle>💰 Saldos e recargas</SectionTitle>
+      <SectionTitle>💰 Créditos e recargas</SectionTitle>
       {msg && <div style={{background:msg.ok?"#0d3d2e":"#3d1010",border:`1px solid ${msg.ok?"#34d399":"#ef4444"}`,borderRadius:8,padding:"10px 14px",marginBottom:12,color:msg.ok?"#34d399":"#f87171",fontSize:13}}>{msg.texto}</div>}
 
       <Card style={{marginBottom:14,border:pendentes.length?"1px solid #f59e0b":undefined}}>
@@ -3730,8 +3730,8 @@ function SaldosRecargas({ empresarios, onMudou }) {
       </Card>
 
       <Card style={{marginBottom:14}}>
-        <div style={th}>Saldos atuais</div>
-        {saldos.length === 0 && <div style={{color:"#6b7280",fontSize:13,marginTop:8}}>Nenhum estabelecimento com saldo ainda.</div>}
+        <div style={th}>Créditos atuais</div>
+        {saldos.length === 0 && <div style={{color:"#6b7280",fontSize:13,marginTop:8}}>Nenhum estabelecimento com crédito ainda.</div>}
         {saldos.map(s => (
           <div key={s.empresario_id} style={{display:"flex",justifyContent:"space-between",padding:"8px 0",borderTop:"1px solid #1f2937",marginTop:6}}>
             <span style={{color:"#f9fafb",fontSize:13}}>{nomeDe(s.empresario_id)}</span>
@@ -3741,7 +3741,7 @@ function SaldosRecargas({ empresarios, onMudou }) {
       </Card>
 
       <Card style={{marginBottom:14}}>
-        <div style={th}>Ajuste manual de saldo</div>
+        <div style={th}>Ajuste manual de crédito</div>
         <div style={{color:"#6b7280",fontSize:12,margin:"6px 0 10px"}}>Use só pra corrigir algo. Valor positivo soma, negativo tira. Fica registrado no extrato da loja.</div>
         <SelInput label="Estabelecimento" value={ajEmp} onChange={setAjEmp}>
           <option value="">Escolha...</option>
@@ -4954,7 +4954,7 @@ export default function App() {
     {id:"historico",label:"📋 Histórico"},
     {id:"avaliacoes",label:"⭐ Avaliações"},
     {id:"exclusoes",label:"🗑️ Exclusões", badge: exclusoesPendentes},
-    {id:"saldos",label:"💰 Saldos"},
+    {id:"saldos",label:"💰 Créditos"},
   ];
 
   if (carregando) return (
