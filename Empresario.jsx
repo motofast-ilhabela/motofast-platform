@@ -456,7 +456,7 @@ function Divider() { return <div style={{height:1,background:"#1f2937",margin:"1
 function STitle({ children }) { return <div style={{color:"#9ca3af",fontSize:11,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:10}}>{children}</div>; }
 
 // ─── SOLICITAR ENTREGA ────────────────────────────────────────────────────────
-function SolicitarEntrega({ clientes, setClientes, onPublicar, empresa }) {
+function SolicitarEntrega({ clientes, setClientes, onPublicar, empresa, onRecarregarCredito }) {
   const [buscaCliente, setBuscaCliente] = useState("");
   const [clienteSel, setClienteSel] = useState(null);
   const [modoEndereco, setModoEndereco] = useState("salvo");
@@ -1052,6 +1052,11 @@ function SolicitarEntrega({ clientes, setClientes, onPublicar, empresa }) {
             🔔 O pedido será enviado para <strong style={{color:"#f9fafb"}}>todos os motoboys online</strong>. O primeiro que aceitar faz a entrega.
           </div>
         </div>
+      )}
+
+      {clienteSel && !semPrecoDisponivel && (
+        <AvisoCredito empresa={empresa} taxaBase={pisosTaxa(taxaKm?.e||taxa?.e||0, taxaKm?.m||taxa?.m||0).taxa}
+          pagamento={pagamento} onRecarregar={onRecarregarCredito}/>
       )}
 
       <Btn onClick={publicar} full disabled={!clienteSel || !empresa?.id || !telValido || semPrecoDisponivel || calcKm}>
@@ -3421,6 +3426,74 @@ function SaldoEmpresario({ empresa }) {
   );
 }
 
+// ─── AVISO DE CRÉDITO NA TELA "NOVA ENTREGA" (20/12/2026) ─────────────────────
+// Só informa, nunca bloqueia nem pergunta nada. Verde: o crédito cobre a entrega inteira.
+// Laranja: não cobre — pode chamar normalmente e paga no plano da loja (dia seguinte ou segunda).
+// Só aparece pra loja que já usou crédito (saldo > 0 ou algum lançamento no extrato) e só quando
+// a funcionalidade está liberada (SALDO_LIBERADO) ou a loja é de teste. O valor é uma PREVISÃO:
+// o desconto de verdade acontece quando a entrega é concluída.
+function AvisoCredito({ empresa, taxaBase, pagamento, onRecarregar }) {
+  const [saldo, setSaldo] = useState(null);
+  const [temHistorico, setTemHistorico] = useState(false);
+  const [cfg, setCfg] = useState(null);
+  const visivel = SALDO_LIBERADO || !!empresa?.contaTeste;
+
+  useEffect(() => {
+    if (!visivel || !empresa?.id) return;
+    let vivo = true;
+    async function ler() {
+      const [s, ex] = await Promise.all([
+        supabase.from("saldo_empresario").select("saldo").eq("empresario_id", empresa.id).maybeSingle(),
+        supabase.from("extrato_saldo").select("id").eq("empresario_id", empresa.id).limit(1),
+      ]);
+      if (!vivo) return;
+      setSaldo(Number(s.data?.saldo || 0));
+      setTemHistorico((ex.data || []).length > 0);
+    }
+    ler();
+    buscarCfgTaxas().then(c => { if (vivo) setCfg(c); });
+    const t = setInterval(ler, 30000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [empresa?.id, visivel]);
+
+  if (!visivel || saldo === null || !(taxaBase > 0)) return null;
+  if (!(saldo > 0) && !temHistorico) return null;
+
+  const estimativa = +(
+    (Number(taxaBase) || 0) + (Number(empresa?.taxaChamado) || 0) +
+    valorRetorno(cfg, pagamento) + valorDeslocamento(cfg, empresa)
+  ).toFixed(2);
+  const cobre = saldo >= estimativa - 0.001;
+  const quando = empresa?.planoPagamentoMotoboy === "semanal" ? "na segunda-feira" : "amanhã";
+
+  if (cobre) {
+    return (
+      <div style={{background:"#0d3d2e",border:"1px solid #34d399",borderRadius:8,padding:"10px 14px",marginBottom:14}}>
+        <div style={{color:"#34d399",fontWeight:800,fontSize:13}}>💰 Esta entrega ({fmtR(estimativa)}) sai do seu crédito</div>
+        <div style={{color:"#9ca3af",fontSize:12,marginTop:3}}>Seu crédito agora: {fmtR(saldo)} · depois da entrega: {fmtR(saldo - estimativa)}</div>
+      </div>
+    );
+  }
+  return (
+    <div style={{background:"#2a1a00",border:"1px solid #f59e0b",borderRadius:8,padding:"10px 14px",marginBottom:14}}>
+      <div style={{color:"#fbbf24",fontWeight:800,fontSize:13}}>
+        {saldo > 0
+          ? `💰 Seu crédito (${fmtR(saldo)}) não cobre esta entrega (${fmtR(estimativa)})`
+          : "💰 Você está sem crédito"}
+      </div>
+      <div style={{color:"#d1d5db",fontSize:12,marginTop:3,lineHeight:1.5}}>
+        Pode chamar o motoboy normalmente — esta entrega você paga <b>{quando}</b>.
+        {saldo > 0 ? " Seu crédito fica guardado para uma próxima entrega." : ""}
+      </div>
+      {onRecarregar && (
+        <button onClick={onRecarregar} style={{marginTop:8,background:"transparent",border:"1px solid #f59e0b",color:"#fbbf24",borderRadius:6,padding:"5px 12px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+          Recarregar crédito
+        </button>
+      )}
+    </div>
+  );
+}
+
 // ─── APP EMPRESÁRIO ───────────────────────────────────────────────────────────
 
 // Prova de cobrança (04/11/2026): mostra o valor que a loja digitou + forma de pagamento + edições.
@@ -4407,7 +4480,7 @@ export default function AppEmpresario() {
       <div style={{maxWidth:900,margin:"0 auto",padding:"24px 20px"}}>
         {aba==="nova"      && (limiteAtingido
           ? <BloqueioLimiteEntregas empresa={empresa}/>
-          : <SolicitarEntrega clientes={clientes} setClientes={setClientes} onPublicar={publicarPedido} empresa={empresaView}/>)}
+          : <SolicitarEntrega clientes={clientes} setClientes={setClientes} onPublicar={publicarPedido} empresa={empresaView} onRecarregarCredito={()=>setAba("saldo")}/>)}
         {aba==="ativos"    && <PedidosAtivos pedidos={pedidos} setPedidos={setPedidos} clientes={clientes} setClientes={setClientes} empresa={empresaView} onRecarregar={()=>carregarPedidos(empresa.id)} limiteAtingido={limiteAtingido} onRepublicar={republicarPedidoCancelado}/>}
         {aba==="historico" && <HistoricoEmp historico={historicoData} carregando={carregandoHistorico} mesSelecionado={mesHistorico} setMesSelecionado={setMesHistorico} mesesDisponiveis={gerarMesesDisponiveis()} empresa={empresa}/>}
         {aba==="clientes"  && <ClientesSalvos clientes={clientes} setClientes={setClientes} empresaId={empresa.id}/>}
