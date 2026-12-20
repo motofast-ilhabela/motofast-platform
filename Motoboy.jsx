@@ -2,6 +2,11 @@ import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabaseClient.js";
 import ExcluirConta from "./ExcluirConta.jsx";
 
+
+// 20/12/2026: números com ponto de milhar e vírgula decimal (1.052,80), pra bater o olho
+const milhar = (v) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const milharInt = (v) => Number(v || 0).toLocaleString("pt-BR");
+
 // Adicionado em 24/09/2026 a pedido do Alessandro: detecta sozinho se está
 // no verão (alta temporada em Ilhabela), sem precisar lembrar de avisar
 // ninguém. Verão no Brasil = 21/dez a 20/mar (datas praticamente fixas todo
@@ -249,9 +254,9 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
           <div style={{color:"#34d399",fontWeight:900,fontSize:48,lineHeight:1}}>R${pedido.taxa}</div>
           {(pedido.taxaRetorno>0 || pedido.taxaDeslocamento>0) && (
             <div style={{color:"#9ca3af",fontSize:12,marginTop:6,lineHeight:1.5}}>
-              R${(Number(pedido.taxa)-Number(pedido.taxaRetorno||0)-Number(pedido.taxaDeslocamento||0)).toFixed(2).replace(".",",")} da entrega
-              {pedido.taxaDeslocamento>0 && <> + <span style={{color:"#93c5fd",fontWeight:700}}>R${Number(pedido.taxaDeslocamento).toFixed(2).replace(".",",")} de deslocamento</span></>}
-              {pedido.taxaRetorno>0 && <> + <span style={{color:"#93c5fd",fontWeight:700}}>R${Number(pedido.taxaRetorno).toFixed(2).replace(".",",")} de retorno</span></>}
+              R${milhar((Number(pedido.taxa)-Number(pedido.taxaRetorno||0)-Number(pedido.taxaDeslocamento||0)))} da entrega
+              {pedido.taxaDeslocamento>0 && <> + <span style={{color:"#93c5fd",fontWeight:700}}>R${milhar(Number(pedido.taxaDeslocamento))} de deslocamento</span></>}
+              {pedido.taxaRetorno>0 && <> + <span style={{color:"#93c5fd",fontWeight:700}}>R${milhar(Number(pedido.taxaRetorno))} de retorno</span></>}
             </div>
           )}
         </div>
@@ -286,9 +291,9 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
           <div style={{background:"#3d2a00",border:"1px solid #fbbf24",borderRadius:8,padding:"10px 14px",marginTop:10}}>
             {pedido.valorPedido ? (
               <>
-                <div style={{color:"#fbbf24",fontSize:13,fontWeight:900,marginBottom:2}}>💵 Cobrar R${pedido.valorPedido.toFixed(2)}</div>
+                <div style={{color:"#fbbf24",fontSize:13,fontWeight:900,marginBottom:2}}>💵 Cobrar R${milhar(pedido.valorPedido)}</div>
                 {pedido.troco ? (
-                  <div style={{color:"#fbbf24",fontSize:13,fontWeight:700}}>🪙 Cliente paga com R${pedido.valorReceber.toFixed(2)} — levar troco de R${pedido.troco.toFixed(2)}</div>
+                  <div style={{color:"#fbbf24",fontSize:13,fontWeight:700}}>🪙 Cliente paga com R${milhar(pedido.valorReceber)} — levar troco de R${milhar(pedido.troco)}</div>
                 ) : (
                   <div style={{color:"#fbbf24",fontSize:12}}>Sem troco — valor exato</div>
                 )}
@@ -301,7 +306,7 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
         {pedido.pagamento==="cartao" && (
           <div style={{background:"#1a2f4a",border:"1px solid #60a5fa",borderRadius:8,padding:"10px 14px",marginTop:10}}>
             {pedido.valorPedido ? (
-              <div style={{color:"#60a5fa",fontSize:13,fontWeight:900}}>💳 Cobrar R${pedido.valorPedido.toFixed(2)} na maquininha</div>
+              <div style={{color:"#60a5fa",fontSize:13,fontWeight:900}}>💳 Cobrar R${milhar(pedido.valorPedido)} na maquininha</div>
             ) : (
               <div style={{color:"#60a5fa",fontSize:12,fontWeight:700}}>💳 Pegar a maquininha no estabelecimento</div>
             )}
@@ -309,7 +314,7 @@ function ModalPedidoDisponivel({ pedido, tipoSom, onAceitar, onRecusar }) {
         )}
         {pedido.taxaRetorno>0 && (
           <div style={{background:"#1a2f4a",border:"1px dashed #60a5fa",borderRadius:8,padding:"8px 14px",marginTop:10,color:"#93c5fd",fontSize:12,fontWeight:700,lineHeight:1.5}}>
-            ↩️ Depois da entrega, volte ao estabelecimento para devolver {pedido.pagamento==="cartao"?"a maquininha":"o dinheiro"}. Você ganha +R${Number(pedido.taxaRetorno).toFixed(2).replace(".",",")} de retorno.
+            ↩️ Depois da entrega, volte ao estabelecimento para devolver {pedido.pagamento==="cartao"?"a maquininha":"o dinheiro"}. Você ganha +R${milhar(Number(pedido.taxaRetorno))} de retorno.
           </div>
         )}
         {pedido.pagamento==="pix" && <div style={{background:"#0d3d2e",border:"1px solid #34d399",borderRadius:8,padding:"8px 12px",marginTop:10}}><div style={{color:"#34d399",fontSize:12,fontWeight:700}}>💠 Pix já pago — só entregar</div></div>}
@@ -421,7 +426,7 @@ function TurnosMotoboy({ motoboyId }) {
   const ini14 = (() => { const d = new Date(); d.setDate(d.getDate() - 14); return dataLocalISO(d); })();
   const rotulo = (t) => t === "almoco" ? "☀️ Almoço" : "🌙 Noite";
   const diaFmt = (iso) => new Date(iso + "T12:00:00-03:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit" });
-  const fmtR = (v) => "R$" + Number(v || 0).toFixed(2).replace(".", ",");
+  const fmtR = (v) => "R$" + milhar(v);
 
   async function carregar() {
     const { data: c } = await supabase.from("config_turnos").select("*").eq("id", 1).maybeSingle();
@@ -917,9 +922,9 @@ function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCance
                   <div style={{background:"#3d2a00",border:"1px solid #fbbf24",borderRadius:8,padding:"10px 14px",marginBottom:10}}>
                     {p.valorPedido ? (
                       <>
-                        <div style={{color:"#fbbf24",fontSize:13,fontWeight:900}}>💵 Cobrar R${p.valorPedido.toFixed(2)}</div>
+                        <div style={{color:"#fbbf24",fontSize:13,fontWeight:900}}>💵 Cobrar R${milhar(p.valorPedido)}</div>
                         {p.troco ? (
-                          <div style={{color:"#fbbf24",fontSize:12,fontWeight:700}}>🪙 Recebe R${p.valorReceber.toFixed(2)} — troco de R${p.troco.toFixed(2)}</div>
+                          <div style={{color:"#fbbf24",fontSize:12,fontWeight:700}}>🪙 Recebe R${milhar(p.valorReceber)} — troco de R${milhar(p.troco)}</div>
                         ) : <div style={{color:"#fbbf24",fontSize:11}}>Sem troco</div>}
                       </>
                     ) : <div style={{color:"#fbbf24",fontSize:12,fontWeight:700}}>💵 Cobrar na entrega e retornar com o dinheiro</div>}
@@ -928,13 +933,13 @@ function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCance
                 {p.pagamento==="cartao" && (
                   <div style={{background:"#1a2f4a",border:"1px solid #60a5fa",borderRadius:8,padding:"10px 14px",marginBottom:10}}>
                     {p.valorPedido ? (
-                      <div style={{color:"#60a5fa",fontSize:13,fontWeight:900}}>💳 Cobrar R${p.valorPedido.toFixed(2)} na maquininha</div>
+                      <div style={{color:"#60a5fa",fontSize:13,fontWeight:900}}>💳 Cobrar R${milhar(p.valorPedido)} na maquininha</div>
                     ) : <div style={{color:"#60a5fa",fontSize:12,fontWeight:700}}>💳 Pegar a maquininha no estabelecimento</div>}
                   </div>
                 )}
                 {p.taxaRetorno>0 && (
                   <div style={{background:"#1a2f4a",border:"1px dashed #60a5fa",borderRadius:8,padding:"8px 14px",marginBottom:10,color:"#93c5fd",fontSize:12,fontWeight:700,lineHeight:1.5}}>
-                    ↩️ Depois da entrega, volte ao estabelecimento para devolver {p.pagamento==="cartao"?"a maquininha":"o dinheiro"}. Você ganha +R${Number(p.taxaRetorno).toFixed(2).replace(".",",")} de retorno.
+                    ↩️ Depois da entrega, volte ao estabelecimento para devolver {p.pagamento==="cartao"?"a maquininha":"o dinheiro"}. Você ganha +R${milhar(Number(p.taxaRetorno))} de retorno.
                   </div>
                 )}
 
@@ -1003,9 +1008,9 @@ function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCance
                   <div style={{background:"#3d2a00",border:"1px solid #fbbf24",borderRadius:8,padding:"10px 14px",marginBottom:10}}>
                     {p.valorPedido ? (
                       <>
-                        <div style={{color:"#fbbf24",fontSize:13,fontWeight:900}}>💵 Cobrar R${p.valorPedido.toFixed(2)}</div>
+                        <div style={{color:"#fbbf24",fontSize:13,fontWeight:900}}>💵 Cobrar R${milhar(p.valorPedido)}</div>
                         {p.troco ? (
-                          <div style={{color:"#fbbf24",fontSize:12,fontWeight:700}}>🪙 Recebe R${p.valorReceber.toFixed(2)} — troco de R${p.troco.toFixed(2)}</div>
+                          <div style={{color:"#fbbf24",fontSize:12,fontWeight:700}}>🪙 Recebe R${milhar(p.valorReceber)} — troco de R${milhar(p.troco)}</div>
                         ) : <div style={{color:"#fbbf24",fontSize:11}}>Sem troco</div>}
                       </>
                     ) : <div style={{color:"#fbbf24",fontSize:12,fontWeight:700}}>💵 Cobrar na entrega</div>}
@@ -1014,13 +1019,13 @@ function CorridaAtiva({ corrida, onEntregar, onEntregarItem, onCancelar, onCance
                 {p.pagamento==="cartao" && (
                   <div style={{background:"#1a2f4a",border:"1px solid #60a5fa",borderRadius:8,padding:"10px 14px",marginBottom:10}}>
                     {p.valorPedido ? (
-                      <div style={{color:"#60a5fa",fontSize:13,fontWeight:900}}>💳 Cobrar R${p.valorPedido.toFixed(2)} na maquininha</div>
+                      <div style={{color:"#60a5fa",fontSize:13,fontWeight:900}}>💳 Cobrar R${milhar(p.valorPedido)} na maquininha</div>
                     ) : <div style={{color:"#60a5fa",fontSize:12,fontWeight:700}}>💳 Cobrar na maquininha</div>}
                   </div>
                 )}
                 {p.taxaRetorno>0 && (
                   <div style={{background:"#1a2f4a",border:"1px dashed #60a5fa",borderRadius:8,padding:"8px 14px",marginBottom:10,color:"#93c5fd",fontSize:12,fontWeight:700,lineHeight:1.5}}>
-                    ↩️ Depois da entrega, volte ao estabelecimento para devolver {p.pagamento==="cartao"?"a maquininha":"o dinheiro"}. Você ganha +R${Number(p.taxaRetorno).toFixed(2).replace(".",",")} de retorno.
+                    ↩️ Depois da entrega, volte ao estabelecimento para devolver {p.pagamento==="cartao"?"a maquininha":"o dinheiro"}. Você ganha +R${milhar(Number(p.taxaRetorno))} de retorno.
                   </div>
                 )}
                 {p.pagamento==="pix" && (
@@ -1308,7 +1313,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
           <button onClick={()=>setDataSelecionada(ontemISO)} style={{padding:"8px 14px",borderRadius:8,cursor:"pointer",fontWeight:700,fontSize:12,background:dataSelecionada===ontemISO?"#0d3d2e":"#1f2937",border:dataSelecionada===ontemISO?"1px solid #34d399":"1px solid #374151",color:dataSelecionada===ontemISO?"#34d399":"#9ca3af"}}>Ontem</button>
         </div>
         <div style={{color:"#6b7280",fontSize:12,marginBottom:4}}>{dataDoDiaFmt}</div>
-        <div style={{color:"#34d399",fontSize:32,fontWeight:900}}>R${totalDoDia}</div>
+        <div style={{color:"#34d399",fontSize:32,fontWeight:900}}>R${milhar(totalDoDia)}</div>
         <div style={{color:"#6b7280",fontSize:12,marginTop:2}}>{entregasDoDia.length} entrega{entregasDoDia.length!==1?"s":""} nesta data{entregasDoDia.length>0 && (entregasDoDia.every(e=>e.repasePago) ? " · ✅ já paga" : " · ⏳ ainda não paga")}</div>
       </div>
 
@@ -1330,7 +1335,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
                 </div>
                 {e.valorPedido!=null && Number(e.valorPedido)>0 && (
                   <div style={{color:"#93c5fd",fontSize:11,marginTop:3,fontWeight:700}}>
-                    💳 Cobrado do cliente: R${Number(e.valorPedido).toFixed(2).replace(".",",")} · {({pix:"Pix",cartao:"Cartão",dinheiro:"Dinheiro"})[e.pagamento]||e.pagamento}
+                    💳 Cobrado do cliente: R${milhar(Number(e.valorPedido))} · {({pix:"Pix",cartao:"Cartão",dinheiro:"Dinheiro"})[e.pagamento]||e.pagamento}
                   </div>
                 )}
                 {e.cancelamentoCobrado ? (
@@ -1338,7 +1343,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
                     ❌ Entrega cancelada pelo estabelecimento — você recebe a taxa de cancelamento{e.cancelamentoTipo==="total" ? " (valor inteiro da sua entrega, porque você já tinha chegado na loja ou retirado o pedido)" : " (25% da entrega: o estabelecimento cancelou antes dos 15 minutos que você tinha pra chegar)"}.
                   </div>
                 ) : (e.taxaChamado > 0 || e.taxaDeslocamento > 0 || e.taxaRetorno > 0) && (() => {
-                  const fm = (v) => "R$" + Number(v).toFixed(2).replace(".", ",");
+                  const fm = (v) => "R$" + milhar(v);
                   const extras = (Number(e.taxaChamado)||0) + (Number(e.taxaDeslocamento)||0) + (Number(e.taxaRetorno)||0);
                   const base = Math.max(0, (Number(e.taxa)||0) - extras);
                   return (
@@ -1386,7 +1391,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
                 style={{display:"flex",justifyContent:"space-between",alignItems:"center",background:sel?"#0d3d2e":"#0f172a",border:sel?"1px solid #34d399":"1px solid #1f2937",borderRadius:8,padding:"9px 14px",marginBottom:6,cursor:"pointer",flexWrap:"wrap",gap:6}}>
                 <span style={{color:sel?"#34d399":"#d1d5db",fontSize:13,fontWeight:600}}>{dFmt}</span>
                 <span style={{color:"#6b7280",fontSize:12}}>{info.qtd} entrega{info.qtd!==1?"s":""}</span>
-                <span style={{color:"#fbbf24",fontWeight:700,fontSize:14}}>R${info.total.toFixed(2)}</span>
+                <span style={{color:"#fbbf24",fontWeight:700,fontSize:14}}>R${milhar(info.total)}</span>
                 <span style={{background:info.todasPagas?"#0d3d2e":"#3d2a00",color:info.todasPagas?"#34d399":"#fbbf24",padding:"2px 8px",borderRadius:10,fontSize:10,fontWeight:700,border:`1px solid ${info.todasPagas?"#34d399":"#fbbf24"}44`}}>{info.todasPagas?"✅ Pago":"⏳ Pendente"}</span>
               </div>
             );
@@ -1397,7 +1402,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
       <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:16}}>
         <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"16px 18px",flex:1,minWidth:130}}>
           <div style={{color:"#6b7280",fontSize:10,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:5}}>A receber esta semana</div>
-          <div style={{color:"#fbbf24",fontSize:28,fontWeight:900,lineHeight:1}}>R${saldoSemana}</div>
+          <div style={{color:"#fbbf24",fontSize:28,fontWeight:900,lineHeight:1}}>R${milhar(saldoSemana)}</div>
           <div style={{color:"#6b7280",fontSize:11,marginTop:4}}>{semanaAtual.length} entrega{semanaAtual.length!==1?"s":""} — semana de {segundaAtual.split("-").reverse().join("/")}</div>
           <div style={{background:"#1f2937",borderRadius:4,height:4,marginTop:8}}>
             <div style={{background:"#fbbf24",borderRadius:4,height:4,width:"60%"}}/>
@@ -1407,19 +1412,19 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
         {semanasAnteriores.length>0 && (
           <div style={{background:"#1a1000",border:"1px solid #f59e0b",borderRadius:10,padding:"16px 18px",flex:1,minWidth:130}}>
             <div style={{color:"#fbbf24",fontSize:10,fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginBottom:5}}>⏳ A receber semana passada</div>
-            <div style={{color:"#f59e0b",fontSize:28,fontWeight:900,lineHeight:1}}>R${saldoSemanasAnteriores}</div>
+            <div style={{color:"#f59e0b",fontSize:28,fontWeight:900,lineHeight:1}}>R${milhar(saldoSemanasAnteriores)}</div>
             <div style={{color:"#6b7280",fontSize:11,marginTop:4}}>{semanasAnteriores.length} entrega{semanasAnteriores.length!==1?"s":""} ainda não paga{semanasAnteriores.length!==1?"s":""}</div>
             <div style={{color:"#4b5563",fontSize:10,marginTop:8}}>Confere com o PIX que a plataforma te mandar — some daqui assim que for pago</div>
           </div>
         )}
         <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"16px 18px",flex:1,minWidth:130}}>
           <div style={{color:"#6b7280",fontSize:10,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:5}}>Ganhos este mês</div>
-          <div style={{color:"#60a5fa",fontSize:24,fontWeight:800,lineHeight:1}}>R${ganhosMes}</div>
+          <div style={{color:"#60a5fa",fontSize:24,fontWeight:800,lineHeight:1}}>R${milhar(ganhosMes)}</div>
           <div style={{color:"#6b7280",fontSize:11,marginTop:4}}>{mesMes.length} entregas em {nomeMesAtual}</div>
         </div>
         <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"16px 18px",flex:1,minWidth:130}}>
           <div style={{color:"#6b7280",fontSize:10,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:5}}>Total histórico</div>
-          <div style={{color:"#a78bfa",fontSize:24,fontWeight:800,lineHeight:1}}>R${totalHistorico}</div>
+          <div style={{color:"#a78bfa",fontSize:24,fontWeight:800,lineHeight:1}}>R${milhar(totalHistorico)}</div>
           <div style={{color:"#6b7280",fontSize:11,marginTop:4}}>{totalEntregas} entregas no total</div>
         </div>
       </div>
@@ -1567,7 +1572,7 @@ function Ganhos({ historico, motoboyId, todosHistorico, rankingGeral, motoboy })
         <div style={{marginTop:10,textAlign:"center"}}>
           <div style={{background:"#0f172a",borderRadius:8,padding:"12px 16px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
             <span style={{color:"#9ca3af",fontWeight:700}}>TOTAL A RECEBER TERÇA</span>
-            <span style={{color:"#fbbf24",fontWeight:900,fontSize:22}}>R${saldoSemana}</span>
+            <span style={{color:"#fbbf24",fontWeight:900,fontSize:22}}>R${milhar(saldoSemana)}</span>
           </div>
         </div>
       )}
@@ -2917,12 +2922,12 @@ export default function AppMotoboy() {
             <div style={{display:"flex",gap:10,marginBottom:14}}>
               <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"14px 16px",flex:1,textAlign:"center"}}>
                 <div style={{color:"#6b7280",fontSize:10,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>A receber terça</div>
-                <div style={{color:"#fbbf24",fontWeight:900,fontSize:24}}>R${saldoSemana}</div>
+                <div style={{color:"#fbbf24",fontWeight:900,fontSize:24}}>R${milhar(saldoSemana)}</div>
               </div>
               <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"14px 16px",flex:1,textAlign:"center"}}>
                 <div style={{color:"#6b7280",fontSize:10,fontWeight:600,textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>Entregas hoje</div>
                 <div style={{color:"#60a5fa",fontWeight:900,fontSize:24}}>
-                  {historico.filter(e=>e.data===new Date().toLocaleDateString("pt-BR")&&e.status==="Entregue").length}
+                  {milharInt(historico.filter(e=>e.data===new Date().toLocaleDateString("pt-BR")&&e.status==="Entregue").length)}
                 </div>
               </div>
               <div style={{background:"#0f172a",border:"1px solid #1e293b",borderRadius:10,padding:"14px 16px",flex:1,textAlign:"center"}}>
@@ -3087,7 +3092,7 @@ export default function AppMotoboy() {
           <div style={{color:"#f9fafb",fontSize:14,marginTop:4,fontWeight:700}}>{avisoCorridaCancelada.clienteNome}</div>
           <div style={{color:"#9ca3af",fontSize:12,marginTop:2}}>{avisoCorridaCancelada.motivo}</div>
           {avisoCorridaCancelada.recebe > 0 && (
-            <div style={{color:"#34d399",fontSize:14,fontWeight:800,marginTop:6}}>💰 Você recebe R${Number(avisoCorridaCancelada.recebe).toFixed(2).replace(".",",")} por essa corrida</div>
+            <div style={{color:"#34d399",fontSize:14,fontWeight:800,marginTop:6}}>💰 Você recebe R${milhar(Number(avisoCorridaCancelada.recebe))} por essa corrida</div>
           )}
           <button onClick={pararAlarmeCancelamento} style={{marginTop:10,padding:"7px 16px",borderRadius:8,background:"#1f2937",border:"1px solid #374151",color:"#9ca3af",fontWeight:700,fontSize:12,cursor:"pointer"}}>
             🔇 Já vi, parar o som
