@@ -4330,12 +4330,27 @@ export default function AppEmpresario() {
 
   const pedidosAtivos = pedidos.filter(p=>p.status==="aguardando"||p.status==="em_rota").length;
 
+  // 19/12/2026: crédito aparece direto no menu ("Crédito R$15"), pra loja ver sem entrar na aba
+  const [creditoMenu, setCreditoMenu] = useState(null);
+  const abaCreditoVisivel = SALDO_LIBERADO || !!empresa?.contaTeste;
+  useEffect(() => {
+    if (!empresa?.id || !abaCreditoVisivel) return;
+    let vivo = true;
+    async function lerCredito() {
+      const { data } = await supabase.from("saldo_empresario").select("saldo").eq("empresario_id", empresa.id).maybeSingle();
+      if (vivo) setCreditoMenu(Number(data?.saldo || 0));
+    }
+    lerCredito();
+    const t = setInterval(lerCredito, 30000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [empresa?.id, abaCreditoVisivel, aba]);
+
   const ABAS = [
     {id:"nova",     label:"📦 Nova Entrega"},
     {id:"ativos",   label:"🚦 Pedidos Ativos", badge:pedidosAtivos},
     {id:"historico",label:"📋 Histórico"},
     {id:"clientes", label:"👤 Clientes"},
-    ...((SALDO_LIBERADO || empresa?.contaTeste) ? [{id:"saldo", label:"💰 Crédito"}] : []),
+    ...((SALDO_LIBERADO || empresa?.contaTeste) ? [{id:"saldo", label:"💰 Crédito " + (creditoMenu === null ? "" : fmtR(creditoMenu).replace(",00", ""))}] : []),
   ];
 
   return (
