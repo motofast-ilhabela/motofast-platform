@@ -5004,6 +5004,9 @@ export default function App() {
                 {a.id==="pendentes" && totalPendentes>0 && (
                   <span style={{position:"absolute",top:6,right:2,background:"#ef4444",color:"#fff",borderRadius:"50%",width:16,height:16,fontSize:10,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center"}}>{totalPendentes}</span>
                 )}
+                {(a.id==="saldos" || a.id==="exclusoes") && a.badge>0 && (
+                  <span style={{position:"absolute",top:6,right:2,background:"#ef4444",color:"#fff",borderRadius:"50%",minWidth:16,height:16,padding:"0 3px",boxSizing:"border-box",fontSize:10,fontWeight:900,display:"flex",alignItems:"center",justifyContent:"center"}}>{a.badge}</span>
+                )}
               </button>
             ))}
           </nav>
