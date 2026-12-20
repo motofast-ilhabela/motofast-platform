@@ -4350,7 +4350,7 @@ export default function AppEmpresario() {
     {id:"ativos",   label:"🚦 Pedidos Ativos", badge:pedidosAtivos},
     {id:"historico",label:"📋 Histórico"},
     {id:"clientes", label:"👤 Clientes"},
-    ...((SALDO_LIBERADO || empresa?.contaTeste) ? [{id:"saldo", label:"💰 Crédito " + (creditoMenu === null ? "" : fmtR(creditoMenu).replace(",00", ""))}] : []),
+    ...((SALDO_LIBERADO || empresa?.contaTeste) ? [{id:"saldo", label:"💰 Crédito", sub: creditoMenu === null ? null : fmtR(creditoMenu).replace(",00", ""), subCor: creditoMenu > 0 ? "#34d399" : "#f59e0b"}] : []),
   ];
 
   return (
@@ -4365,7 +4365,12 @@ export default function AppEmpresario() {
           <nav style={{display:"flex",flexWrap:"wrap",flex:1}}>
             {ABAS.map(a=>(
               <button key={a.id} onClick={()=>setAba(a.id)} style={{background:aba===a.id?"#0d3d2e":"transparent",color:aba===a.id?"#34d399":"#6b7280",border:"none",borderBottom:aba===a.id?"2px solid #34d399":"2px solid transparent",padding:"13px 12px",cursor:"pointer",fontSize:12,fontWeight:700,whiteSpace:"nowrap",position:"relative"}}>
-                {a.label}
+                {a.sub
+                  ? <span style={{display:"inline-flex",flexDirection:"column",alignItems:"center",lineHeight:1.15}}>
+                      <span>{a.label}</span>
+                      <span style={{color:a.subCor,fontWeight:900,fontSize:13,marginTop:1}}>{a.sub}</span>
+                    </span>
+                  : a.label}
                 {a.badge>0 && <span style={{background:"#ef4444",color:"#fff",borderRadius:"50%",fontSize:10,fontWeight:800,padding:"1px 5px",marginLeft:6}}>{a.badge}</span>}
               </button>
             ))}
