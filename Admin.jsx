@@ -1524,6 +1524,21 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
     setEmpresarios(p=>p.map(e=>e.id===id?{...e,contaTeste:novo}:e));
   }
 
+  // Modo "só com crédito" (22/12/2026): a loja só consegue chamar motoboy se tiver crédito.
+  // A trava fica no banco (trigger trg_exigir_credito); só o admin consegue mudar este interruptor.
+  async function alternarSomenteCredito(id) {
+    const emp = empresarios.find(e=>e.id===id);
+    if (!emp) return;
+    const novo = !emp.somenteCredito;
+    const msg = novo
+      ? `Colocar "${emp.nome}" no modo SÓ COM CRÉDITO?\n\nA loja só vai conseguir chamar motoboy se tiver crédito para a entrega. Acabou o crédito, ela recarrega para voltar a pedir. Não existe mais pagar no dia seguinte nem na segunda.\n\nAvise a loja antes.`
+      : `Tirar "${emp.nome}" do modo SÓ COM CRÉDITO?\n\nEla volta a poder chamar motoboy e pagar no dia seguinte ou na segunda-feira, conforme o plano dela.`;
+    if (!window.confirm(msg)) return;
+    const { error } = await supabase.from("empresarios").update({somente_credito: novo}).eq("id", id);
+    if (error) { alert("⚠️ Não consegui alterar o modo de crédito: " + error.message); return; }
+    setEmpresarios(p=>p.map(e=>e.id===id?{...e,somenteCredito:novo}:e));
+  }
+
   async function toggleBloqueio(id) {
     const emp = empresarios.find(e=>e.id===id);
     await supabase.from("empresarios").update({bloqueado: !emp.bloqueado}).eq("id", id);
@@ -1741,6 +1756,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                 <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4,flexWrap:"wrap"}}>
                   <span style={{color:"#f9fafb",fontWeight:800,fontSize:15}}>{emp.nome}</span>
                   {emp.contaTeste && <Tag label="🧪 TESTE" cor="#f59e0b"/>}
+                  {emp.somenteCredito && <Tag label="💰 SÓ CRÉDITO" cor="#34d399"/>}
                   {emp.bloqueado ? <Tag label="⛔ BLOQUEADO" cor="#ef4444"/> : emp.planoGratis ? <Tag label="🎁 Grátis" cor="#a78bfa"/> : <Tag label="✅ Ativo" cor="#34d399"/>}
                   <Tag label={emp.planoPagamento==="mensal"?"🗓️ Mensal":"📋 Semanal"} cor="#60a5fa"/>
                   <Tag label={(emp.modeloPrecificacao||"km")==="bairro"?"🗺️ Por bairro":"📍 Por km"} cor={(emp.modeloPrecificacao||"km")==="bairro"?"#a78bfa":"#34d399"}/>
@@ -1819,6 +1835,7 @@ function Estabelecimentos({ empresarios, setEmpresarios, historico, motoboys, on
                 <Btn small cor={emp.prioridadePaga?"roxo":"cinza"} onClick={()=>togglePrioridadePaga(emp.id)}>{emp.prioridadePaga?"⭐ Prioridade Ativa":"⭐ Ativar Prioridade"}</Btn>
                 <Btn small cor={emp.bloqueado?"verde":"perigo"} onClick={()=>toggleBloqueio(emp.id)}>{emp.bloqueado?"🔓 Desbloquear":"⛔ Bloquear"}</Btn>
                 <Btn small cor="cinza" onClick={()=>abrirEmp(emp)}>⚙️ Gerenciar</Btn>
+                <Btn small cor={emp.somenteCredito?"verde":"cinza"} onClick={()=>alternarSomenteCredito(emp.id)}>💰 {emp.somenteCredito?"Tirar modo só crédito":"Só com crédito"}</Btn>
                 <Btn small cor={emp.contaTeste?"amarelo":"cinza"} onClick={()=>alternarContaTeste(emp.id)}>🧪 {emp.contaTeste?"Tirar marca de teste":"Marcar como teste"}</Btn>
               </div>
             </div>
@@ -4664,6 +4681,7 @@ export default function App() {
         criadoEm: e.criado_em || null,
         modeloPrecificacao: e.modelo_precificacao || "km",
         contaTeste: e.conta_teste === true,
+        somenteCredito: e.somente_credito === true,
       }));
 
       const clis = (cliRes.data || []).map(c => ({

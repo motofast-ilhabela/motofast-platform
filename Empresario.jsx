@@ -1820,6 +1820,10 @@ function PedidosAtivos({ pedidos, setPedidos, clientes, setClientes, empresa, on
     // avisa e mantém a janela aberta pra tentar de novo.
     if (erroAdicionar || !pedidoDB) {
       console.error("Erro ao adicionar pedido à corrida:", erroAdicionar);
+      if (erroCreditoInsuficiente(erroAdicionar)) {
+        alert(MSG_CREDITO_INSUFICIENTE);
+        return;
+      }
       if (erroAdicionar?.code === "23505") {
         alert("⚠️ Esse pedido já foi publicado e está em andamento.\n\nÉ o mesmo cliente, endereço, forma de pagamento e valor de um pedido que ainda não foi entregue. Confira em Pedidos Ativos.");
         return;
@@ -3361,7 +3365,9 @@ function SaldoEmpresario({ empresa }) {
         <div style={{color:"#34d399",fontWeight:900,fontSize:34,marginTop:4}}>{saldo === null ? "..." : fmtR(saldo)}</div>
         <div style={{color:"#6b7280",fontSize:12,marginTop:6,lineHeight:1.6}}>
           Coloque crédito e as entregas concluídas saem dele, sem precisar pagar depois.
-          Se preferir, você continua podendo pagar no dia seguinte ou na segunda-feira, como sempre.
+          {empresa?.somenteCredito
+            ? " Sua loja usa a modalidade de crédito: para chamar o motoboy é preciso ter crédito para a entrega."
+            : " Se preferir, você continua podendo pagar no dia seguinte ou na segunda-feira, como sempre."}
         </div>
       </Card>
 
@@ -3432,6 +3438,14 @@ function SaldoEmpresario({ empresa }) {
 // Só aparece pra loja que já usou crédito (saldo > 0 ou algum lançamento no extrato) e só quando
 // a funcionalidade está liberada (SALDO_LIBERADO) ou a loja é de teste. O valor é uma PREVISÃO:
 // o desconto de verdade acontece quando a entrega é concluída.
+// Modo "só com crédito" (22/12/2026): o banco recusa o pedido (erro CREDITO_INSUFICIENTE)
+// quando a loja está nesse modo e o crédito não cobre a entrega.
+function erroCreditoInsuficiente(erro) {
+  return !!erro && /CREDITO_INSUFICIENTE/.test(String(erro.message || ""));
+}
+const MSG_CREDITO_INSUFICIENTE =
+  "💰 Crédito insuficiente\n\nSua loja usa a modalidade de crédito: para chamar o motoboy é preciso ter crédito para esta entrega.\n\nO crédito também fica reservado para as entregas que você já chamou e ainda não terminaram.\n\nRecarregue na aba Crédito. Quando a equipe confirmar o pagamento, é só chamar de novo.";
+
 function AvisoCredito({ empresa, taxaBase, pagamento, onRecarregar }) {
   const [saldo, setSaldo] = useState(null);
   const [temHistorico, setTemHistorico] = useState(false);
@@ -3457,7 +3471,8 @@ function AvisoCredito({ empresa, taxaBase, pagamento, onRecarregar }) {
   }, [empresa?.id, visivel]);
 
   if (!visivel || saldo === null || !(taxaBase > 0)) return null;
-  if (!(saldo > 0) && !temHistorico) return null;
+  const exige = !!empresa?.somenteCredito;
+  if (!(saldo > 0) && !temHistorico && !exige) return null;
 
   const estimativa = +(
     (Number(taxaBase) || 0) + (Number(empresa?.taxaChamado) || 0) +
@@ -3482,8 +3497,10 @@ function AvisoCredito({ empresa, taxaBase, pagamento, onRecarregar }) {
           : "💰 Você está sem crédito"}
       </div>
       <div style={{color:"#d1d5db",fontSize:12,marginTop:3,lineHeight:1.5}}>
-        Pode chamar o motoboy normalmente — esta entrega você paga <b>{quando}</b>.
-        {saldo > 0 ? " Seu crédito fica guardado para uma próxima entrega." : ""}
+        {exige
+          ? <>Sua loja usa a modalidade de crédito. Para chamar o motoboy, <b>recarregue o crédito</b> antes.</>
+          : <>Pode chamar o motoboy normalmente — esta entrega você paga <b>{quando}</b>.
+            {saldo > 0 ? " Seu crédito fica guardado para uma próxima entrega." : ""}</>}
       </div>
       {onRecarregar && (
         <button onClick={onRecarregar} style={{marginTop:8,background:"transparent",border:"1px solid #f59e0b",color:"#fbbf24",borderRadius:6,padding:"5px 12px",fontSize:12,fontWeight:700,cursor:"pointer"}}>
@@ -3670,6 +3687,7 @@ export default function AppEmpresario() {
             taxaSemanalPagaEm: emp.taxa_semanal_paga_em || null,
             pagamentosSemanais: emp.pagamentos_semanais || {},
             contaTeste: !!emp.conta_teste,
+            somenteCredito: !!emp.somente_credito,
           });
 
           // Carrega clientes desse empresário
@@ -3857,6 +3875,7 @@ export default function AppEmpresario() {
       taxaSemanalPagaEm: emp.taxa_semanal_paga_em || null,
       pagamentosSemanais: emp.pagamentos_semanais || {},
       contaTeste: !!emp.conta_teste,
+      somenteCredito: !!emp.somente_credito,
     }));
   }
 
@@ -4268,6 +4287,11 @@ export default function AppEmpresario() {
     // a outro que ainda está em andamento — mesmo cliente, endereço, pagamento e valor.
     if (erroPublicar || !pedidoDB) {
       console.error("Erro ao publicar pedido:", erroPublicar);
+      if (erroCreditoInsuficiente(erroPublicar)) {
+        alert(MSG_CREDITO_INSUFICIENTE);
+        setAba("saldo");
+        return;
+      }
       if (erroPublicar?.code === "23505") {
         alert("⚠️ Esse pedido já foi publicado e está em andamento.\n\nÉ o mesmo cliente, endereço, forma de pagamento e valor de um pedido que ainda não foi entregue. Confira em Pedidos Ativos.");
       } else {
@@ -4543,7 +4567,7 @@ export default function AppEmpresario() {
                   turno_prioridade: turnoPrioridadeReenvio,
                   prioridade_motoboy_id: motoboyIdPrioridadeReenvio,
                 }).select().single();
-                if (error) { console.error("Erro ao reenviar pedido:", error); if (error.code === "23505") alert("⚠️ Esse pedido já foi publicado e está em andamento.\n\nÉ o mesmo cliente, endereço, forma de pagamento e valor de um pedido que ainda não foi entregue. Confira em Pedidos Ativos."); return; }
+                if (error) { console.error("Erro ao reenviar pedido:", error); if (erroCreditoInsuficiente(error)) { alert(MSG_CREDITO_INSUFICIENTE); setAba("saldo"); return; } if (error.code === "23505") alert("⚠️ Esse pedido já foi publicado e está em andamento.\n\nÉ o mesmo cliente, endereço, forma de pagamento e valor de um pedido que ainda não foi entregue. Confira em Pedidos Ativos."); return; }
                 if (temPrioridadeReenvio) {
                   idsParaNotificarReenvio.forEach(motoboyId => {
                     fetch("/api/notificar-motoboy-especifico", {
