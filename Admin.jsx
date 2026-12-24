@@ -3680,6 +3680,8 @@ function SaldosRecargas({ empresarios, onMudou }) {
   const [ajEmp, setAjEmp] = useState("");
   const [ajValor, setAjValor] = useState("");
   const [ajDesc, setAjDesc] = useState("");
+  // Valor que realmente caiu no Pix, por pedido de recarga (preenche sozinho com o valor pedido)
+  const [valorRecebido, setValorRecebido] = useState({});
   const brl = (v) => "R$" + Number(v || 0).toFixed(2).replace(".", ",");
   const quando = (d) => d ? new Date(d).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
   const [nomesExtra, setNomesExtra] = useState({});
@@ -3706,10 +3708,31 @@ function SaldosRecargas({ empresarios, onMudou }) {
   useEffect(() => { carregar(); }, []);
 
   async function aprovar(r) {
-    if (!window.confirm(`Aprovar a recarga de ${brl(r.valor)} de ${nomeDe(r.empresario_id)}?\n\nConfira se o Pix de ${brl(r.valor)} realmente entrou na conta antes de aprovar.`)) return;
+    // Se o dono pagou um valor diferente do pedido, o admin corrige o valor na hora (22/12/2026):
+    // aprova o pedido (entra o valor pedido) e lança a diferença como ajuste, com motivo no extrato.
+    const txt = valorRecebido[r.id];
+    const recebido = (txt === undefined || String(txt).trim() === "") ? Number(r.valor) : Number(String(txt).replace(",", "."));
+    if (!(recebido > 0)) { setMsg({ ok:false, texto:"Digite o valor que realmente caiu no Pix (maior que zero)." }); return; }
+    const pedido = Number(r.valor);
+    const dif = +(recebido - pedido).toFixed(2);
+    const nome = nomeDe(r.empresario_id);
+    const pergunta = dif === 0
+      ? `Aprovar a recarga de ${brl(pedido)} de ${nome}?\n\nConfira se o Pix de ${brl(pedido)} realmente entrou na conta antes de aprovar.`
+      : `${nome} pediu ${brl(pedido)}, mas você está confirmando ${brl(recebido)}.\n\nO crédito dela vai receber ${brl(recebido)} no total (pedido de ${brl(pedido)} ${dif > 0 ? "+" : "-"} ajuste de ${brl(Math.abs(dif))}).\n\nConfira se o Pix de ${brl(recebido)} realmente entrou na conta antes de aprovar.`;
+    if (!window.confirm(pergunta)) return;
     setTrabalhando(r.id); setMsg(null);
     const { error } = await supabase.rpc("aprovar_recarga", { p_id: r.id });
-    setMsg(error ? { ok:false, texto:"❌ Não aprovou: " + error.message } : { ok:true, texto:`✅ Recarga de ${brl(r.valor)} aprovada (${nomeDe(r.empresario_id)}).` });
+    if (error) {
+      setMsg({ ok:false, texto:"❌ Não aprovou: " + error.message });
+    } else if (dif !== 0) {
+      const desc = `Recarga via Pix de ${brl(recebido)} (pedido era de ${brl(pedido)})`;
+      const { error: erroAj } = await supabase.rpc("ajustar_saldo", { p_empresario: r.empresario_id, p_valor: dif, p_descricao: desc });
+      setMsg(erroAj
+        ? { ok:false, texto:`⚠️ O pedido de ${brl(pedido)} foi aprovado, mas o ajuste de ${brl(dif)} NÃO entrou: ${erroAj.message}. Faça o ajuste manual abaixo.` }
+        : { ok:true, texto:`✅ Recarga aprovada: ${brl(recebido)} no crédito de ${nome}.` });
+    } else {
+      setMsg({ ok:true, texto:`✅ Recarga de ${brl(pedido)} aprovada (${nome}).` });
+    }
     setTrabalhando(null); carregar();
   }
   async function recusar(r) {
@@ -3750,7 +3773,12 @@ function SaldosRecargas({ empresarios, onMudou }) {
               <div style={{color:"#f9fafb",fontWeight:800,fontSize:15}}>{nomeDe(r.empresario_id)} · {brl(r.valor)}</div>
               <div style={{color:"#6b7280",fontSize:12}}>Pedido em {quando(r.criado_em)} · só aprove depois de ver o Pix na conta e o comprovante</div>
             </div>
-            <div style={{display:"flex",gap:8}}>
+            <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+              <label style={{color:"#9ca3af",fontSize:11,display:"flex",flexDirection:"column",gap:2}}>
+                Valor que caiu no Pix
+                <input value={valorRecebido[r.id] ?? String(r.valor)} onChange={ev=>setValorRecebido(p=>({...p,[r.id]:ev.target.value}))}
+                  inputMode="decimal" style={{width:90,background:"#0f172a",border:"1px solid #374151",borderRadius:6,color:"#f9fafb",padding:"6px 8px",fontSize:13}}/>
+              </label>
               <Btn small onClick={()=>aprovar(r)} disabled={trabalhando===r.id}>✅ Aprovar</Btn>
               <Btn small cor="perigo" onClick={()=>recusar(r)} disabled={trabalhando===r.id}>Recusar</Btn>
             </div>

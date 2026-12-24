@@ -1820,6 +1820,10 @@ function PedidosAtivos({ pedidos, setPedidos, clientes, setClientes, empresa, on
     // avisa e mantém a janela aberta pra tentar de novo.
     if (erroAdicionar || !pedidoDB) {
       console.error("Erro ao adicionar pedido à corrida:", erroAdicionar);
+      if (erroPlataformaFechada(erroAdicionar)) {
+        alert("⏸️ " + erroPlataformaFechada(erroAdicionar));
+        return;
+      }
       if (erroCreditoInsuficiente(erroAdicionar)) {
         alert(MSG_CREDITO_INSUFICIENTE);
         return;
@@ -3438,10 +3442,107 @@ function SaldoEmpresario({ empresa }) {
 // Só aparece pra loja que já usou crédito (saldo > 0 ou algum lançamento no extrato) e só quando
 // a funcionalidade está liberada (SALDO_LIBERADO) ou a loja é de teste. O valor é uma PREVISÃO:
 // o desconto de verdade acontece quando a entrega é concluída.
+// ─── AVISO DE FECHAMENTO (24/12/2026) ─────────────────────────────────────────
+// Lê a tabela periodos_fechamento (o Admin/SQL cadastra os períodos). Antes do horário de
+// fechar, mostra faixa + janela grande avisando para adiantar os chamados; durante o período
+// mostra "plataforma fechada". Quem de fato recusa o pedido é o banco (trigger
+// trg_aa_bloquear_fechamento, erro PLATAFORMA_FECHADA) — esta tela só avisa.
+// A imagem /fim-de-ano-2026.png (pasta public) é opcional: se não existir, some sozinha.
+function fmtHoraFech(iso) {
+  const d = new Date(iso);
+  const p = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const g = (t) => p.find(x => x.type === t)?.value || "";
+  return { data: `${g("day")}/${g("month")}`, hora: g("minute") === "00" ? `${Number(g("hour"))}h` : `${Number(g("hour"))}h${g("minute")}` };
+}
+function AvisoFechamento({ empresa }) {
+  const [periodos, setPeriodos] = useState([]);
+  const [agora, setAgora] = useState(Date.now());
+  const [visto, setVisto] = useState(true);
+  const [semImagem, setSemImagem] = useState(false);
+
+  useEffect(() => {
+    if (!empresa?.id) return;
+    let vivo = true;
+    async function ler() {
+      const { data } = await supabase.from("periodos_fechamento")
+        .select("id, titulo, mensagem, aviso_a_partir_de, inicio, fim")
+        .eq("ativo", true).gt("fim", new Date().toISOString()).order("inicio");
+      if (vivo) setPeriodos(data || []);
+    }
+    ler();
+    const t = setInterval(ler, 300000);
+    const r = setInterval(() => setAgora(Date.now()), 15000);
+    return () => { vivo = false; clearInterval(t); clearInterval(r); };
+  }, [empresa?.id]);
+
+  const ativo = periodos.find(p => agora >= new Date(p.inicio).getTime() && agora < new Date(p.fim).getTime());
+  const proximo = periodos.find(p => agora < new Date(p.inicio).getTime() && agora >= new Date(p.aviso_a_partir_de || p.inicio).getTime());
+  const p = ativo || proximo;
+  const chave = p ? `aviso_fech_${p.id}_${ativo ? "f" : "a"}` : null;
+
+  useEffect(() => {
+    if (!chave) return;
+    let jaViu = false;
+    try { jaViu = sessionStorage.getItem(chave) === "1"; } catch (e) {}
+    setVisto(jaViu);
+  }, [chave]);
+
+  if (!p) return null;
+  const fechaEm = fmtHoraFech(p.inicio);
+  const reabreEm = fmtHoraFech(p.fim);
+  const faltam = Math.max(0, Math.floor((new Date(p.inicio).getTime() - agora) / 60000));
+  const faltamTxt = faltam >= 60 ? `${Math.floor(faltam / 60)} h e ${faltam % 60} min` : `${faltam} min`;
+  const titulo = ativo ? "⏸️ MotoFast fechada para novos chamados" : `⏰ Às ${fechaEm.hora} de ${fechaEm.data} a MotoFast para de receber chamados`;
+  const adiante = ativo
+    ? `Voltamos a receber chamados em ${reabreEm.data}, a partir das ${reabreEm.hora}.`
+    : `Chame seus motoboys antes das ${fechaEm.hora}: no horário em ponto ninguém consegue chamar. Faltam ${faltamTxt}.`;
+  const cor = ativo ? "#ef4444" : "#f59e0b";
+
+  function fechar() {
+    try { sessionStorage.setItem(chave, "1"); } catch (e) {}
+    setVisto(true);
+  }
+
+  return (
+    <>
+      <div style={{background: ativo ? "#3d1010" : "#2a1a00", borderBottom: `2px solid ${cor}`, padding: "12px 20px"}}>
+        <div style={{maxWidth: 900, margin: "0 auto"}}>
+          <div style={{color: ativo ? "#f87171" : "#fbbf24", fontWeight: 800, fontSize: 14}}>{titulo}</div>
+          <div style={{color: "#e5e7eb", fontSize: 13, marginTop: 3, lineHeight: 1.5}}>{adiante}</div>
+        </div>
+      </div>
+
+      {!visto && (
+        <div style={{position: "fixed", inset: 0, background: "rgba(0,0,0,0.88)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overflowY: "auto"}}>
+          <div style={{background: "#111827", border: `2px solid ${cor}`, borderRadius: 16, maxWidth: 440, width: "100%", padding: "22px 20px", margin: "auto"}}>
+            <div style={{color: ativo ? "#f87171" : "#fbbf24", fontWeight: 900, fontSize: 18, lineHeight: 1.3}}>{titulo}</div>
+            {!semImagem && (
+              <img src="/fim-de-ano-2026.png" alt="Horário de fim de ano" onError={() => setSemImagem(true)}
+                style={{width: "100%", borderRadius: 10, marginTop: 14, display: "block"}}/>
+            )}
+            <div style={{color: "#e5e7eb", fontSize: 14, marginTop: 14, lineHeight: 1.6}}>{adiante}</div>
+            {ativo
+              ? <div style={{color: "#9ca3af", fontSize: 13, marginTop: 10, lineHeight: 1.6}}>{p.mensagem}</div>
+              : <div style={{color: "#9ca3af", fontSize: 13, marginTop: 10, lineHeight: 1.6}}>Horário de fim de ano: no dia {fechaEm.data} a MotoFast atende até as {fechaEm.hora}. Depois disso fechamos para o feriado e voltamos em {reabreEm.data}, a partir das {reabreEm.hora}. Boas festas! Equipe MotoFast.</div>}
+            <button onClick={fechar} style={{marginTop: 18, width: "100%", background: "#10b981", color: "#fff", border: "none", borderRadius: 10, padding: "12px 0", fontWeight: 800, fontSize: 15, cursor: "pointer"}}>
+              Entendi
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 // Modo "só com crédito" (22/12/2026): o banco recusa o pedido (erro CREDITO_INSUFICIENTE)
 // quando a loja está nesse modo e o crédito não cobre a entrega.
 function erroCreditoInsuficiente(erro) {
   return !!erro && /CREDITO_INSUFICIENTE/.test(String(erro.message || ""));
+}
+function erroPlataformaFechada(erro) {
+  const m = String(erro?.message || "");
+  const i = m.indexOf("PLATAFORMA_FECHADA:");
+  return i >= 0 ? m.slice(i + "PLATAFORMA_FECHADA:".length).trim() : null;
 }
 const MSG_CREDITO_INSUFICIENTE =
   "💰 Crédito insuficiente\n\nSua loja usa a modalidade de crédito: para chamar o motoboy é preciso ter crédito para esta entrega.\n\nO crédito também fica reservado para as entregas que você já chamou e ainda não terminaram.\n\nRecarregue na aba Crédito. Quando a equipe confirmar o pagamento, é só chamar de novo.";
@@ -4287,6 +4388,10 @@ export default function AppEmpresario() {
     // a outro que ainda está em andamento — mesmo cliente, endereço, pagamento e valor.
     if (erroPublicar || !pedidoDB) {
       console.error("Erro ao publicar pedido:", erroPublicar);
+      if (erroPlataformaFechada(erroPublicar)) {
+        alert("⏸️ " + erroPlataformaFechada(erroPublicar));
+        return;
+      }
       if (erroCreditoInsuficiente(erroPublicar)) {
         alert(MSG_CREDITO_INSUFICIENTE);
         setAba("saldo");
@@ -4500,6 +4605,8 @@ export default function AppEmpresario() {
         </div>
       </div>
 
+      <AvisoFechamento empresa={empresa}/>
+
       {/* Conteúdo */}
       <div style={{maxWidth:900,margin:"0 auto",padding:"24px 20px"}}>
         {aba==="nova"      && (limiteAtingido
@@ -4567,7 +4674,7 @@ export default function AppEmpresario() {
                   turno_prioridade: turnoPrioridadeReenvio,
                   prioridade_motoboy_id: motoboyIdPrioridadeReenvio,
                 }).select().single();
-                if (error) { console.error("Erro ao reenviar pedido:", error); if (erroCreditoInsuficiente(error)) { alert(MSG_CREDITO_INSUFICIENTE); setAba("saldo"); return; } if (error.code === "23505") alert("⚠️ Esse pedido já foi publicado e está em andamento.\n\nÉ o mesmo cliente, endereço, forma de pagamento e valor de um pedido que ainda não foi entregue. Confira em Pedidos Ativos."); return; }
+                if (error) { console.error("Erro ao reenviar pedido:", error); if (erroPlataformaFechada(error)) { alert("⏸️ " + erroPlataformaFechada(error)); return; } if (erroCreditoInsuficiente(error)) { alert(MSG_CREDITO_INSUFICIENTE); setAba("saldo"); return; } if (error.code === "23505") alert("⚠️ Esse pedido já foi publicado e está em andamento.\n\nÉ o mesmo cliente, endereço, forma de pagamento e valor de um pedido que ainda não foi entregue. Confira em Pedidos Ativos."); return; }
                 if (temPrioridadeReenvio) {
                   idsParaNotificarReenvio.forEach(motoboyId => {
                     fetch("/api/notificar-motoboy-especifico", {
