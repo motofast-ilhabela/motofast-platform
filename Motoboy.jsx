@@ -412,11 +412,11 @@ function AvisoFechamento({ motoboyId }) {
   const faltam = Math.max(0, Math.floor((new Date(p.inicio).getTime() - agora) / 60000));
   const faltamTxt = faltam >= 60 ? `${Math.floor(faltam / 60)} h e ${faltam % 60} min` : `${faltam} min`;
   const titulo = ativo
-    ? `⏸️ MotoFast fechada: sem pedidos novos até ${reabreEm.data}`
-    : `⏰ Às ${fechaEm.hora} de ${fechaEm.data} a MotoFast para de receber pedidos`;
+    ? `⏸️ MotoFast fechada: sem entregas novas até ${reabreEm.data}`
+    : `⏰ Às ${fechaEm.hora} de ${fechaEm.data} não entram mais entregas na MotoFast`;
   const adiante = ativo
-    ? `Horário de fim de ano: as lojas não conseguem chamar motoboy agora. Os pedidos voltam em ${reabreEm.data}, a partir das ${reabreEm.hora}.`
-    : `Horário de fim de ano: depois das ${fechaEm.hora} não entram pedidos novos das lojas, até ${reabreEm.data} às ${reabreEm.hora}. Faltam ${faltamTxt}.`;
+    ? `Horário de fim de ano: as lojas não conseguem chamar motoboy agora. As entregas voltam em ${reabreEm.data}, a partir das ${reabreEm.hora}.`
+    : `Horário de fim de ano: depois das ${fechaEm.hora} não entram entregas novas das lojas, até ${reabreEm.data} às ${reabreEm.hora}. Faltam ${faltamTxt}.`;
   const cor = ativo ? "#ef4444" : "#f59e0b";
 
   function fechar() {
