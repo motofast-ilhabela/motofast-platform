@@ -362,6 +362,99 @@ function janelaTurno(c, data, turno) {
 // (por exemplo, depois de cancelar uma corrida, que deixa o app offline sozinho). Mostra quanto tempo falta
 // para completar 10 minutos seguidos offline. A hora da saida vem do banco (saiu_offline_em, gravada pelo
 // gatilho turnos_livres_offline), entao vale tambem se ele fechar e abrir o app.
+// ─── AVISO DE FECHAMENTO (24/12/2026) ─────────────────────────────────────────
+// Igual ao da loja: lê periodos_fechamento (cadastrado pelo Admin/SQL). Antes do horário
+// avisa que a MotoFast para de receber pedidos; durante o período mostra "fechada".
+// Quem recusa pedido novo das lojas é o banco (trigger trg_aa_bloquear_fechamento);
+// aqui o motoboy só é avisado. Imagem opcional: /fim-de-ano-2026.png (pasta public).
+function fmtHoraFech(iso) {
+  const d = new Date(iso);
+  const p = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const g = (t) => p.find(x => x.type === t)?.value || "";
+  return { data: `${g("day")}/${g("month")}`, hora: g("minute") === "00" ? `${Number(g("hour"))}h` : `${Number(g("hour"))}h${g("minute")}` };
+}
+function AvisoFechamento({ motoboyId }) {
+  const [periodos, setPeriodos] = useState([]);
+  const [agora, setAgora] = useState(Date.now());
+  const [visto, setVisto] = useState(true);
+  const [semImagem, setSemImagem] = useState(false);
+
+  useEffect(() => {
+    if (!motoboyId) return;
+    let vivo = true;
+    async function ler() {
+      const { data } = await supabase.from("periodos_fechamento")
+        .select("id, titulo, mensagem, aviso_a_partir_de, inicio, fim")
+        .eq("ativo", true).gt("fim", new Date().toISOString()).order("inicio");
+      if (vivo) setPeriodos(data || []);
+    }
+    ler();
+    const t = setInterval(ler, 300000);
+    const r = setInterval(() => setAgora(Date.now()), 15000);
+    return () => { vivo = false; clearInterval(t); clearInterval(r); };
+  }, [motoboyId]);
+
+  const ativo = periodos.find(p => agora >= new Date(p.inicio).getTime() && agora < new Date(p.fim).getTime());
+  const proximo = periodos.find(p => agora < new Date(p.inicio).getTime() && agora >= new Date(p.aviso_a_partir_de || p.inicio).getTime());
+  const p = ativo || proximo;
+  const chave = p ? `aviso_fech_mb_${p.id}_${ativo ? "f" : "a"}` : null;
+
+  useEffect(() => {
+    if (!chave) return;
+    let jaViu = false;
+    try { jaViu = sessionStorage.getItem(chave) === "1"; } catch (e) {}
+    setVisto(jaViu);
+  }, [chave]);
+
+  if (!p) return null;
+  const fechaEm = fmtHoraFech(p.inicio);
+  const reabreEm = fmtHoraFech(p.fim);
+  const faltam = Math.max(0, Math.floor((new Date(p.inicio).getTime() - agora) / 60000));
+  const faltamTxt = faltam >= 60 ? `${Math.floor(faltam / 60)} h e ${faltam % 60} min` : `${faltam} min`;
+  const titulo = ativo
+    ? `⏸️ MotoFast fechada: sem pedidos novos até ${reabreEm.data}`
+    : `⏰ Às ${fechaEm.hora} de ${fechaEm.data} a MotoFast para de receber pedidos`;
+  const adiante = ativo
+    ? `Horário de fim de ano: as lojas não conseguem chamar motoboy agora. Os pedidos voltam em ${reabreEm.data}, a partir das ${reabreEm.hora}.`
+    : `Horário de fim de ano: depois das ${fechaEm.hora} não entram pedidos novos das lojas, até ${reabreEm.data} às ${reabreEm.hora}. Faltam ${faltamTxt}.`;
+  const cor = ativo ? "#ef4444" : "#f59e0b";
+
+  function fechar() {
+    try { sessionStorage.setItem(chave, "1"); } catch (e) {}
+    setVisto(true);
+  }
+
+  return (
+    <>
+      <div style={{background: ativo ? "#3d1010" : "#2a1a00", borderBottom: `2px solid ${cor}`, padding: "12px 20px"}}>
+        <div style={{maxWidth: 600, margin: "0 auto"}}>
+          <div style={{color: ativo ? "#f87171" : "#fbbf24", fontWeight: 800, fontSize: 14}}>{titulo}</div>
+          <div style={{color: "#e5e7eb", fontSize: 13, marginTop: 3, lineHeight: 1.5}}>{adiante}</div>
+        </div>
+      </div>
+
+      {!visto && (
+        <div style={{position: "fixed", inset: 0, background: "rgba(0,0,0,0.88)", zIndex: 500, display: "flex", alignItems: "center", justifyContent: "center", padding: 16, overflowY: "auto"}}>
+          <div style={{background: "#111827", border: `2px solid ${cor}`, borderRadius: 16, maxWidth: 440, width: "100%", padding: "22px 20px", margin: "auto"}}>
+            <div style={{color: ativo ? "#f87171" : "#fbbf24", fontWeight: 900, fontSize: 18, lineHeight: 1.3}}>{titulo}</div>
+            {!semImagem && (
+              <img src="/fim-de-ano-2026.png" alt="Horário de fim de ano" onError={() => setSemImagem(true)}
+                style={{width: "100%", borderRadius: 10, marginTop: 14, display: "block"}}/>
+            )}
+            <div style={{color: "#e5e7eb", fontSize: 14, marginTop: 14, lineHeight: 1.6}}>{adiante}</div>
+            {ativo
+              ? <div style={{color: "#9ca3af", fontSize: 13, marginTop: 10, lineHeight: 1.6}}>{p.mensagem}</div>
+              : <div style={{color: "#9ca3af", fontSize: 13, marginTop: 10, lineHeight: 1.6}}>Boas festas! Equipe MotoFast.</div>}
+            <button onClick={fechar} style={{marginTop: 18, width: "100%", background: "#10b981", color: "#fff", border: "none", borderRadius: 10, padding: "12px 0", fontWeight: 800, fontSize: 15, cursor: "pointer"}}>
+              Entendi
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function AvisoOfflineTurno({ motoboyId, online }) {
   const [aviso, setAviso] = useState(null);
   const [agora, setAgora] = useState(Date.now());
@@ -2831,6 +2924,8 @@ export default function AppMotoboy() {
           </button>
         </div>
       </div>
+
+      <AvisoFechamento motoboyId={motoboyId}/>
 
       <div style={{maxWidth:600,margin:"0 auto",padding:"20px 16px"}}>
 
